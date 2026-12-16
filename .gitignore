@@ -1,0 +1,34 @@
+# Godot 4+ cache & generated files
+.godot/
+.import/
+export_credentials.cfg
+override.cfg
+
+# Build outputs & Android packages (>100 MB APKs kept locally)
+BUILDS/
+*.apk
+*.aab
+*.idsig
+*.pck
+
+# Keystores & credentials
+*.keystore
+*.jks
+*.pem
+*.key
+.env
+.env.*
+
+# Raw unimported reference / scratch folders (.gdignore)
+MODELS/
+BACKGROUNDS/
+REFERENCES/
+REFS/
+
+# Temp & OS files
+*.tmp
+*.bak
+*.swp
+.DS_Store
+Thumbs.db
+__pycache__/
