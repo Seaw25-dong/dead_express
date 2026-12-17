@@ -26,6 +26,7 @@ const MIN_ORTHO_SIZE := 4.8  # Sensible close-up limit matching carriage texel d
 const MAX_ORTHO_SIZE := 15.8  # Prevents excessive zoom-out during normal gameplay (use dedicated Full Train Overview for all 8 units)
 const OVERVIEW_MAX_ORTHO_SIZE := 102.0  # Full 8-unit train overview framing across both folded (23:9) & unfolded (2160x1856) displays
 const DEFAULT_ORTHO_SIZE := 9.4
+const ScavengeCameraHelper := preload("res://systems/scavenge_camera.gd")
 const CAMERA_DEPTH_Z := 24.0
 const CAMERA_ELEVATION_OFFSET_Y := 1.95  # Subtle ~4.6 deg elevated side-view cutaway angle
 const TAP_MAX_MOVE_PX := 18.0
@@ -63,6 +64,15 @@ var _prev_pan_x: float = 0.0
 var _prev_pan_y: float = 2.60
 var _prev_size: float = DEFAULT_ORTHO_SIZE
 
+# V0.8.6 Story-Aware Wide Scavenge Diorama Framing & Strict Backdrop Clamp Mode
+var _scavenge_diorama_mode: bool = false
+var _diorama_backdrop_rect: Rect2 = Rect2(-20.0, -2.0, 40.0, 16.0)
+var _diorama_building_rect: Rect2 = Rect2(-16.0, 0.0, 32.0, 11.5)
+var _diorama_default_ortho: float = 12.03
+var _diorama_max_ortho: float = 18.5
+var _diorama_num_stories: int = 2
+var _diorama_backdrop_aspect: float = 2.33
+
 # Strictly separated world vs UI touch tracking
 var _world_touches: Dictionary = {}  # index -> Vector2
 var _ui_touches: Dictionary = {}     # index -> true
@@ -82,6 +92,10 @@ var _mouse_start_pos: Vector2 = Vector2.ZERO
 var _mouse_moved: bool = false
 
 var _syncing_from_settings: bool = false
+var _shake_timer: float = 0.0
+var _shake_duration: float = 0.07
+var _shake_intensity: float = 0.0
+var _shake_phase: float = 0.0
 
 
 func _ready() -> void:
@@ -137,6 +151,7 @@ func get_active_touch_count() -> int:
 func configure_for_train(bounds: AABB, initial_focus_x: float = 0.0) -> void:
 	if bounds.size.length() < 0.1:
 		return
+	_scavenge_diorama_mode = false
 	_train_bounds = bounds
 	_base_center_x = bounds.get_center().x
 	_default_focus_x = initial_focus_x
@@ -153,6 +168,55 @@ func configure_for_train(bounds: AABB, initial_focus_x: float = 0.0) -> void:
 	_target_pan_y = _base_center_y
 	_clamp_targets()
 	_apply_immediate()
+
+
+func configure_for_scavenge_diorama(
+	backdrop_rect: Rect2,
+	building_rect: Rect2,
+	initial_focus_x: float = 0.0,
+	num_stories: int = 2,
+	backdrop_native_aspect: float = 2.33
+) -> Dictionary:
+	_scavenge_diorama_mode = true
+	_is_overview_active = false
+	_diorama_backdrop_rect = backdrop_rect
+	_diorama_building_rect = building_rect
+	_diorama_num_stories = maxi(1, num_stories)
+	_diorama_backdrop_aspect = maxf(1.0, backdrop_native_aspect)
+
+	var aspect := ScavengeCameraHelper.compute_viewport_aspect(get_viewport())
+	var sm := get_node_or_null("/root/SettingsManager")
+	var base_ortho := clampf(float(sm.camera_distance) if sm != null else DEFAULT_ORTHO_SIZE, 8.2, 11.2)
+	var framing: Dictionary = ScavengeCameraHelper.compute_initial_diorama_framing(
+		backdrop_rect,
+		building_rect,
+		aspect,
+		base_ortho,
+		initial_focus_x,
+		_diorama_num_stories,
+		_diorama_backdrop_aspect
+	)
+	_diorama_default_ortho = float(framing["ortho_size"])
+	_diorama_max_ortho = float(framing["max_ortho_size"])
+	_default_focus_x = float(framing["pan_x"])
+	_base_center_x = backdrop_rect.get_center().x
+	_base_center_y = float(framing["pan_y"])
+
+	_target_size = _diorama_default_ortho
+	_target_pan_x = _default_focus_x
+	_target_pan_y = _base_center_y
+	_clamp_targets()
+	_apply_immediate()
+	return get_scavenge_clamp_bounds()
+
+
+func is_scavenge_diorama_mode() -> bool:
+	return _scavenge_diorama_mode
+
+
+func get_scavenge_clamp_bounds() -> Dictionary:
+	var aspect := ScavengeCameraHelper.compute_viewport_aspect(get_viewport())
+	return ScavengeCameraHelper.compute_strict_pan_clamp(_diorama_backdrop_rect, _target_size, aspect)
 
 
 func _push_prev_camera() -> void:
@@ -230,8 +294,11 @@ func pan_by(delta_world_x: float, delta_world_y: float = 0.0) -> void:
 
 
 func zoom_by(factor: float, persist_custom: bool = true) -> void:
+	var min_lim := ScavengeCameraHelper.MIN_SCAVENGE_ORTHO_SIZE if _scavenge_diorama_mode else MIN_ORTHO_SIZE
 	var max_lim := OVERVIEW_MAX_ORTHO_SIZE if _is_overview_active else MAX_ORTHO_SIZE
-	var new_size := clampf(_target_size * factor, MIN_ORTHO_SIZE, max_lim)
+	if _scavenge_diorama_mode:
+		max_lim = ScavengeCameraHelper.compute_max_safe_ortho_size(_diorama_backdrop_rect, ScavengeCameraHelper.compute_viewport_aspect(get_viewport()))
+	var new_size := clampf(_target_size * factor, min_lim, max_lim)
 	if is_equal_approx(new_size, _target_size):
 		return
 	if new_size <= MAX_ORTHO_SIZE:
@@ -241,7 +308,7 @@ func zoom_by(factor: float, persist_custom: bool = true) -> void:
 	if not _is_smooth_enabled():
 		_apply_immediate()
 	camera_zoom_changed.emit(_target_size)
-	if persist_custom and not _syncing_from_settings and new_size <= MAX_ORTHO_SIZE:
+	if persist_custom and not _scavenge_diorama_mode and not _syncing_from_settings and new_size <= MAX_ORTHO_SIZE:
 		var sm := get_node_or_null("/root/SettingsManager")
 		if sm != null:
 			_syncing_from_settings = true
@@ -264,7 +331,10 @@ func focus_world_position(world_pos: Vector3, immediate: bool = false) -> void:
 	# Focuses camera on a survivor/point WITHOUT ever changing the player's current zoom level
 	_push_prev_camera()
 	_target_pan_x = world_pos.x
-	_target_pan_y = world_pos.y + 0.85
+	if _scavenge_diorama_mode:
+		_target_pan_y = maxf(_base_center_y, world_pos.y + 1.45)
+	else:
+		_target_pan_y = world_pos.y + 0.85
 	_clamp_targets()
 	if immediate or not _is_smooth_enabled():
 		_apply_immediate()
@@ -300,7 +370,21 @@ func _on_camera_settings_changed() -> void:
 	apply_distance_immediately(float(sm.camera_distance), not bool(sm.camera_smooth_enabled))
 
 
+func trigger_camera_shake(intensity_m: float = 0.065, duration_sec: float = 0.07) -> void:
+	_shake_intensity = clampf(intensity_m, 0.0, 0.35)
+	_shake_duration = maxf(0.02, duration_sec)
+	_shake_timer = _shake_duration
+	_shake_phase = 0.0
+
+
+func get_current_pan_x() -> float:
+	return _pan_x
+
+
 func _process(delta: float) -> void:
+	if _shake_timer > 0.0:
+		_shake_timer = maxf(0.0, _shake_timer - delta)
+		_shake_phase += delta * 92.0
 	if not _is_smooth_enabled():
 		_apply_immediate()
 		return
@@ -536,6 +620,14 @@ func _pan_from_screen_delta(screen_delta: Vector2) -> void:
 
 
 func _clamp_targets() -> void:
+	if _scavenge_diorama_mode:
+		var aspect := ScavengeCameraHelper.compute_viewport_aspect(get_viewport())
+		var dc: Dictionary = ScavengeCameraHelper.compute_strict_pan_clamp(_diorama_backdrop_rect, _target_size, aspect)
+		_target_size = float(dc["ortho_size"])
+		_target_pan_x = clampf(_target_pan_x, float(dc["min_x"]), float(dc["max_x"]))
+		_target_pan_y = clampf(_target_pan_y, float(dc["min_y"]), float(dc["max_y"]))
+		return
+
 	var max_lim := OVERVIEW_MAX_ORTHO_SIZE if _is_overview_active else MAX_ORTHO_SIZE
 	_target_size = clampf(_target_size, MIN_ORTHO_SIZE, max_lim)
 	var half_vis_w := get_visible_half_width(_target_size)
@@ -595,8 +687,14 @@ func _update_camera_transform() -> void:
 	if camera == null:
 		return
 	camera.size = _ortho_size
-	var look_target := Vector3(_pan_x, _pan_y, 0.0)
-	camera.position = Vector3(_pan_x, _pan_y + CAMERA_ELEVATION_OFFSET_Y, CAMERA_DEPTH_Z)
+	var sx := 0.0
+	var sy := 0.0
+	if _shake_timer > 0.0 and _shake_duration > 0.001:
+		var env := _shake_timer / _shake_duration
+		sx = sin(_shake_phase) * _shake_intensity * env
+		sy = cos(_shake_phase * 1.37) * _shake_intensity * 0.65 * env
+	var look_target := Vector3(_pan_x + sx, _pan_y + sy, 0.0)
+	camera.position = Vector3(_pan_x + sx, _pan_y + sy + CAMERA_ELEVATION_OFFSET_Y, CAMERA_DEPTH_Z)
 	camera.look_at_from_position(camera.position, look_target, Vector3.UP)
 
 

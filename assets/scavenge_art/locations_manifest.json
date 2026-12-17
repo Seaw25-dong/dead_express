@@ -1,0 +1,246 @@
+{
+  "version": "0.8.6",
+  "backgrounds_root": "/storage/emulated/0/Download/Dead Express/BACKGROUNDS",
+  "shared_rail_res": "res://assets/scavenge_art/shared/scavenge_rail_fg.png",
+  "shared_rail_band_ny": [
+    0.8072,
+    1.0
+  ],
+  "city_tactical_map_res": "res://assets/ui/city_tactical_map.png",
+  "locations": {
+    "gas_station": {
+      "location_id": "gas_station",
+      "source_folder": "Tram_xang",
+      "discovered_files": {
+        "backdrop": "Gas_station_backdrop.png",
+        "building": "Gas_station_building.png",
+        "rail_fg": "Scavenge_rail_fg.png"
+      },
+      "original_backdrop_size": [
+        3141,
+        1280
+      ],
+      "original_building_size": [
+        3061,
+        1312
+      ],
+      "processed_backdrop_size": [
+        2304,
+        939
+      ],
+      "processed_building_size": [
+        2304,
+        988
+      ],
+      "normal_map_size": [
+        1152,
+        494
+      ],
+      "calibration": {
+        "roof_top_ny": 0.0779,
+        "foundation_bot_ny": 0.9342,
+        "left_nx": 0.0174,
+        "right_nx": 1.0
+      },
+      "backdrop_res": "res://assets/scavenge_art/gas_station/backdrop.png",
+      "building_res": "res://assets/scavenge_art/gas_station/building.png",
+      "normal_res": "res://assets/scavenge_art/gas_station/building_normal.png",
+      "shared_rail_res": "res://assets/scavenge_art/shared/scavenge_rail_fg.png"
+    },
+    "hospital": {
+      "location_id": "hospital",
+      "source_folder": "Benh_vien",
+      "discovered_files": {
+        "backdrop": "1797434874813.png",
+        "building": "1797434885325.png",
+        "rail_fg": "shared/scavenge_rail_fg.png"
+      },
+      "original_backdrop_size": [
+        2720,
+        1530
+      ],
+      "original_building_size": [
+        2720,
+        1530
+      ],
+      "processed_backdrop_size": [
+        2304,
+        1296
+      ],
+      "processed_building_size": [
+        2304,
+        1296
+      ],
+      "normal_map_size": [
+        1152,
+        648
+      ],
+      "calibration": {
+        "roof_top_ny": 0.0926,
+        "foundation_bot_ny": 0.8796,
+        "left_nx": 0.1684,
+        "right_nx": 0.9644
+      },
+      "backdrop_res": "res://assets/scavenge_art/hospital/backdrop.png",
+      "building_res": "res://assets/scavenge_art/hospital/building.png",
+      "normal_res": "res://assets/scavenge_art/hospital/building_normal.png",
+      "shared_rail_res": "res://assets/scavenge_art/shared/scavenge_rail_fg.png"
+    },
+    "apartment": {
+      "location_id": "apartment",
+      "source_folder": "Khu_chung_cu_do_nat",
+      "discovered_files": {
+        "backdrop": "1797435201954.png",
+        "building": "1797435214876.png",
+        "rail_fg": "shared/scavenge_rail_fg.png"
+      },
+      "original_backdrop_size": [
+        3061,
+        1312
+      ],
+      "original_building_size": [
+        3061,
+        1312
+      ],
+      "processed_backdrop_size": [
+        2304,
+        988
+      ],
+      "processed_building_size": [
+        2304,
+        988
+      ],
+      "normal_map_size": [
+        1152,
+        494
+      ],
+      "calibration": {
+        "roof_top_ny": 0.0668,
+        "foundation_bot_ny": 0.9686,
+        "left_nx": 0.0117,
+        "right_nx": 0.9462
+      },
+      "backdrop_res": "res://assets/scavenge_art/apartment/backdrop.png",
+      "building_res": "res://assets/scavenge_art/apartment/building.png",
+      "normal_res": "res://assets/scavenge_art/apartment/building_normal.png",
+      "shared_rail_res": "res://assets/scavenge_art/shared/scavenge_rail_fg.png"
+    },
+    "supermarket": {
+      "location_id": "supermarket",
+      "source_folder": "Sieu_thi_bo_hoang",
+      "discovered_files": {
+        "backdrop": "1797435567746.png",
+        "building": "1797435551689.png",
+        "rail_fg": "shared/scavenge_rail_fg.png"
+      },
+      "original_backdrop_size": [
+        3061,
+        1312
+      ],
+      "original_building_size": [
+        3061,
+        1312
+      ],
+      "processed_backdrop_size": [
+        2304,
+        988
+      ],
+      "processed_building_size": [
+        2304,
+        988
+      ],
+      "normal_map_size": [
+        1152,
+        494
+      ],
+      "calibration": {
+        "roof_top_ny": 0.1296,
+        "foundation_bot_ny": 0.9696,
+        "left_nx": 0.0208,
+        "right_nx": 0.9674
+      },
+      "backdrop_res": "res://assets/scavenge_art/supermarket/backdrop.png",
+      "building_res": "res://assets/scavenge_art/supermarket/building.png",
+      "normal_res": "res://assets/scavenge_art/supermarket/building_normal.png",
+      "shared_rail_res": "res://assets/scavenge_art/shared/scavenge_rail_fg.png"
+    },
+    "police_station": {
+      "location_id": "police_station",
+      "source_folder": "Tram_canh_sat",
+      "discovered_files": {
+        "backdrop": "1797435817607.png",
+        "building": "1797435837838.png",
+        "rail_fg": "shared/scavenge_rail_fg.png"
+      },
+      "original_backdrop_size": [
+        3061,
+        1312
+      ],
+      "original_building_size": [
+        3061,
+        1312
+      ],
+      "processed_backdrop_size": [
+        2304,
+        988
+      ],
+      "processed_building_size": [
+        2304,
+        988
+      ],
+      "normal_map_size": [
+        1152,
+        494
+      ],
+      "calibration": {
+        "roof_top_ny": 0.0962,
+        "foundation_bot_ny": 0.8694,
+        "left_nx": 0.0117,
+        "right_nx": 0.974
+      },
+      "backdrop_res": "res://assets/scavenge_art/police_station/backdrop.png",
+      "building_res": "res://assets/scavenge_art/police_station/building.png",
+      "normal_res": "res://assets/scavenge_art/police_station/building_normal.png",
+      "shared_rail_res": "res://assets/scavenge_art/shared/scavenge_rail_fg.png"
+    },
+    "workshop": {
+      "location_id": "workshop",
+      "source_folder": "Xuong_co_khi",
+      "discovered_files": {
+        "backdrop": "1797436219247.png",
+        "building": "1797436226734.png",
+        "rail_fg": "shared/scavenge_rail_fg.png"
+      },
+      "original_backdrop_size": [
+        3061,
+        1312
+      ],
+      "original_building_size": [
+        3061,
+        1312
+      ],
+      "processed_backdrop_size": [
+        2304,
+        988
+      ],
+      "processed_building_size": [
+        2304,
+        988
+      ],
+      "normal_map_size": [
+        1152,
+        494
+      ],
+      "calibration": {
+        "roof_top_ny": 0.0640,
+        "foundation_bot_ny": 0.8960,
+        "left_nx": 0.0243,
+        "right_nx": 0.9635
+      },
+      "backdrop_res": "res://assets/scavenge_art/workshop/backdrop.png",
+      "building_res": "res://assets/scavenge_art/workshop/building.png",
+      "normal_res": "res://assets/scavenge_art/workshop/building_normal.png",
+      "shared_rail_res": "res://assets/scavenge_art/shared/scavenge_rail_fg.png"
+    }
+  }
+}

@@ -165,12 +165,16 @@ func refresh_ui() -> void:
 	_depart_btn.disabled = _survivor_away
 	if _trade_btn != null:
 		var cur_d := int(_day_night.current_day) if _day_night != null else 1
+		var is_vi_st := TranslationServer.get_locale().begins_with("vi")
 		var has_trader: bool = (_trading_mgr != null and _trading_mgr.has_trader_at(lid, cur_d, _network))
 		if has_trader:
 			_trade_btn.text = "%s — %s" % [tr("STATION_ACT_TRADE"), _trading_mgr.get_trader_display_name(lid)]
+			_trade_btn.tooltip_text = _trading_mgr.get_trader_schedule_hint(cur_d, is_vi_st) if _trading_mgr.has_method("get_trader_schedule_hint") else ""
 			_trade_btn.disabled = _survivor_away or (not is_stopped)
 		else:
-			_trade_btn.text = tr("STATION_NO_TRADER")
+			var next_td := int(_trading_mgr.get_next_expected_trader_day(cur_d + 1)) if (_trading_mgr != null and _trading_mgr.has_method("get_next_expected_trader_day")) else (cur_d + 2)
+			_trade_btn.text = ("%s (Dự kiến: Ngày %02d)" % [tr("STATION_NO_TRADER"), next_td]) if is_vi_st else ("%s (Next: Day %02d)" % [tr("STATION_NO_TRADER"), next_td])
+			_trade_btn.tooltip_text = _trading_mgr.get_trader_schedule_hint(cur_d, is_vi_st) if (_trading_mgr != null and _trading_mgr.has_method("get_trader_schedule_hint")) else ""
 			_trade_btn.disabled = true
 	_close_btn.text = tr("BTN_CLOSE")
 

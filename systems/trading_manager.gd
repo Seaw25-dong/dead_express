@@ -31,6 +31,16 @@ const BASE_VALUES := {
 	"personal_keepsakes": 10,
 	"family_watch": 14,
 	"evacuation_notebook": 14,
+	"kitchen_knife": 12,
+	"combat_knife": 20,
+	"machete": 25,
+	"fire_axe": 32,
+	"pistol_9mm": 44,
+	"hunting_rifle": 60,
+	"ammo_9mm": 8,
+	"pistol_ammo": 24,
+	"ammo_rifle": 12,
+	"gunpowder_casings": 14,
 }
 
 const HUB_LOCATIONS := [
@@ -53,7 +63,9 @@ const STATION_SPAWN_CHANCE := {
 
 var rng: RandomNumberGenerator
 var trades_completed: int = 0
-var station_stocks: Dictionary = {}  # key "location_id:day" or "location_id" -> Dictionary{present, name_vi, name_en, stock}
+var city_arrival_day: int = 1
+var last_trader_visit_day: int = -99
+var station_stocks: Dictionary = {}  # key "location_id" -> Dictionary{present, generated_day, forced_present, name_vi, name_en, stock}
 
 
 func _ready() -> void:
@@ -66,7 +78,43 @@ func reset_for_new_game(seed_val: int = 404040) -> void:
 		rng = RandomNumberGenerator.new()
 	rng.seed = seed_val
 	trades_completed = 0
+	city_arrival_day = 1
+	last_trader_visit_day = -99
 	station_stocks.clear()
+
+
+func notify_city_arrival(location_id: String, arrival_day: int) -> void:
+	city_arrival_day = maxi(1, arrival_day)
+	last_trader_visit_day = -99
+	if location_id != "" and station_stocks.has(location_id):
+		var ex: Dictionary = station_stocks[location_id]
+		if not bool(ex.get("forced_present", false)):
+			station_stocks.erase(location_id)
+
+
+func is_trader_eligible_on_day(day: int) -> bool:
+	if day < 1 or (day % 2) == 0:
+		return false
+	if (day - city_arrival_day) < 3:
+		return false
+	if last_trader_visit_day > 0 and (day - last_trader_visit_day) < 3 and last_trader_visit_day != day:
+		return false
+	return true
+
+
+func get_next_expected_trader_day(from_day: int) -> int:
+	var start_d := maxi(1, from_day)
+	for d in range(start_d, start_d + 40):
+		if is_trader_eligible_on_day(d):
+			return d
+	return start_d + (1 if (start_d % 2 == 0) else 2)
+
+
+func get_trader_schedule_hint(from_day: int, is_vi: bool) -> String:
+	if is_trader_eligible_on_day(from_day):
+		return ("Thương nhân Marek đã có mặt tại ga hôm nay (Ngày %02d)." % from_day) if is_vi else ("Trader Marek is docked at the station today (Day %02d)." % from_day)
+	var next_d := get_next_expected_trader_day(from_day + 1)
+	return ("Thương nhân chỉ ghé Ngày lẻ (cách >= 3 ngày) • Dự kiến: Ngày %02d" % next_d) if is_vi else ("Trader visits on odd days (>= 3-day gap) • Next expected: Day %02d" % next_d)
 
 
 func ensure_station_trader(location_id: String, day: int, network: Node = null, force_present: bool = false) -> Dictionary:
@@ -74,19 +122,29 @@ func ensure_station_trader(location_id: String, day: int, network: Node = null, 
 		return {"present": false}
 	if station_stocks.has(location_id):
 		var existing: Dictionary = station_stocks[location_id]
-		if int(existing.get("generated_day", 0)) == day or force_present:
-			if force_present and not bool(existing.get("present", false)):
-				existing["present"] = true
+		if force_present:
+			existing["present"] = true
+			existing["forced_present"] = true
+			existing["generated_day"] = day
+			if (existing.get("stock", {}) as Dictionary).is_empty():
 				existing["stock"] = _build_stock_for_location(location_id, network)
 			return existing
+		if int(existing.get("generated_day", 0)) == day:
+			if bool(existing.get("forced_present", false)):
+				return existing
+			var should_be_here := is_trader_eligible_on_day(day)
+			if bool(existing.get("present", false)) == should_be_here:
+				return existing
 
-	var is_hub := HUB_LOCATIONS.has(location_id)
-	var chance := 1.0 if (is_hub or force_present) else float(STATION_SPAWN_CHANCE.get(location_id, 0.70))
-	var present := (rng.randf() <= chance)
+	var present := true if force_present else is_trader_eligible_on_day(day)
+	if present and not force_present:
+		last_trader_visit_day = day
 	var trader_names := _get_trader_identity(location_id)
 	var rec := {
 		"present": present,
+		"forced_present": force_present,
 		"generated_day": day,
+		"next_expected_day": day if present else get_next_expected_trader_day(day + 1),
 		"location_id": location_id,
 		"name_vi": trader_names["vi"],
 		"name_en": trader_names["en"],
@@ -134,7 +192,8 @@ func get_location_multiplier(item_id: String, location_id: String, network: Node
 
 
 func get_item_barter_value(item_id: String, location_id: String, network: Node = null) -> int:
-	var base := int(BASE_VALUES.get(item_id, 10))
+	var item_def: Dictionary = ItemDB.ITEMS.get(item_id, {})
+	var base := int(BASE_VALUES.get(item_id, int(item_def.get("barter_value", 10))))
 	var mult := get_location_multiplier(item_id, location_id, network)
 	return maxi(1, int(round(float(base) * mult)))
 
@@ -283,23 +342,25 @@ func _get_trader_identity(location_id: String) -> Dictionary:
 func _build_stock_for_location(location_id: String, _network: Node = null) -> Dictionary:
 	match location_id:
 		"rural_farming_settlement":
-			return {"raw_ingredients": 6, "seeds": 3, "clean_water_bottle": 5, "canned_ration": 3, "scrap_materials": 4}
+			return {"raw_ingredients": 6, "seeds": 3, "clean_water_bottle": 5, "canned_ration": 3, "scrap_materials": 4, "ammo_rifle": 3, "gunpowder_casings": 2}
 		"industrial_freight_depot":
-			return {"mechanical_parts": 5, "scrap_materials": 8, "construction_materials": 5, "electrical_components": 3, "crowbar": 1}
+			return {"mechanical_parts": 5, "scrap_materials": 8, "construction_materials": 5, "electrical_components": 3, "crowbar": 1, "fire_axe": 1, "gunpowder_casings": 3}
 		"diesel_fuel_depot":
-			return {"diesel_jerrycan": 3, "mechanical_parts": 4, "scrap_materials": 6, "flashlight": 1}
+			return {"diesel_jerrycan": 3, "mechanical_parts": 4, "scrap_materials": 6, "flashlight": 1, "ammo_9mm": 4, "gunpowder_casings": 2}
 		"abandoned_hospital":
-			return {"field_medkit": 4, "clean_water_bottle": 4, "canned_ration": 2, "electrical_components": 2}
+			return {"field_medkit": 4, "antibiotics": 2, "clean_water_bottle": 4, "canned_ration": 2, "electrical_components": 2, "combat_knife": 1}
 		"blackwood_town", "evacuation_center":
-			return {"field_medkit": 3, "diesel_jerrycan": 2, "canned_ration": 5, "clean_water_bottle": 5, "settlement_tech": 1, "construction_materials": 4, "seeds": 2}
+			return {"field_medkit": 3, "diesel_jerrycan": 2, "canned_ration": 5, "clean_water_bottle": 5, "settlement_tech": 1, "pistol_9mm": 1, "ammo_9mm": 6, "ammo_rifle": 4}
 		_:
-			return {"canned_ration": 3, "clean_water_bottle": 3, "scrap_materials": 5, "mechanical_parts": 2, "field_medkit": 1, "diesel_jerrycan": 1}
+			return {"canned_ration": 3, "clean_water_bottle": 3, "scrap_materials": 5, "mechanical_parts": 2, "field_medkit": 1, "diesel_jerrycan": 1, "ammo_9mm": 4, "gunpowder_casings": 2, "combat_knife": 1}
 
 
 func export_save_data() -> Dictionary:
 	return {
 		"rng_state": rng.state if rng != null else 0,
 		"trades_completed": trades_completed,
+		"city_arrival_day": city_arrival_day,
+		"last_trader_visit_day": last_trader_visit_day,
 		"station_stocks": station_stocks.duplicate(true),
 	}
 
@@ -311,5 +372,7 @@ func import_save_data(data: Dictionary) -> void:
 	if data.has("rng_state") and rng != null:
 		rng.state = int(data["rng_state"])
 	trades_completed = maxi(0, int(data.get("trades_completed", 0)))
+	city_arrival_day = maxi(1, int(data.get("city_arrival_day", 1)))
+	last_trader_visit_day = int(data.get("last_trader_visit_day", -99))
 	if typeof(data.get("station_stocks")) == TYPE_DICTIONARY:
 		station_stocks = (data["station_stocks"] as Dictionary).duplicate(true)

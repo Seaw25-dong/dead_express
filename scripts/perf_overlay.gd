@@ -12,15 +12,17 @@ var _last_snapshot: Dictionary = {}
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# V0.8.6 Screen D: Strictly hidden by default during normal gameplay (toggleable in Settings -> Developer/Debug)
+	visible = false
 
 	if not OS.is_debug_build():
-		visible = false
 		set_process(false)
 		return
 
 	_build_ui()
 	_renderer_label = _detect_renderer_string()
 	_refresh_metrics()
+	set_process(false)
 
 	var vp := get_viewport()
 	if vp:
@@ -61,8 +63,10 @@ func _build_ui() -> void:
 func set_overlay_visible(should_show: bool) -> void:
 	if not OS.is_debug_build():
 		visible = false
+		set_process(false)
 		return
 	visible = should_show
+	set_process(should_show)
 	if visible:
 		_refresh_metrics()
 

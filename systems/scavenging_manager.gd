@@ -23,6 +23,14 @@ const ItemDB := preload("res://data/item_database.gd")
 const CityData := preload("res://data/city_districts_data.gd")
 
 const LOADOUT_GEAR_ORDER: Array[String] = [
+	"hunting_rifle",
+	"ammo_rifle",
+	"pistol_9mm",
+	"ammo_9mm",
+	"fire_axe",
+	"machete",
+	"combat_knife",
+	"kitchen_knife",
 	"crowbar",
 	"flashlight",
 	"railway_wrench",
@@ -386,7 +394,7 @@ func has_pry_tool_in_pack() -> String:
 		return ""
 	var packed: Dictionary = active_expedition.get("packed_gear", {})
 	var loot: Dictionary = active_expedition.get("carried_loot", {})
-	for tid in ["crowbar", "lockpick", "mechanical_tools"]:
+	for tid in ["crowbar", "fire_axe", "lockpick", "mechanical_tools"]:
 		if int(packed.get(tid, 0)) > 0 or int(loot.get(tid, 0)) > 0:
 			return tid
 	return ""
@@ -398,9 +406,14 @@ func get_best_melee_weapon_in_pack() -> Dictionary:
 	var packed: Dictionary = active_expedition.get("packed_gear", {})
 	var loot: Dictionary = active_expedition.get("carried_loot", {})
 	for pair in [
+		["fire_axe", 44.0],
 		["crowbar", 36.0],
+		["machete", 34.0],
+		["police_baton", 34.0],
 		["railway_wrench", 32.0],
+		["combat_knife", 26.0],
 		["mechanical_tools", 24.0],
+		["kitchen_knife", 18.0],
 	]:
 		var wid := str(pair[0])
 		if int(packed.get(wid, 0)) > 0 or int(loot.get(wid, 0)) > 0:
@@ -949,6 +962,222 @@ func retreat_to_train(
 		"consumed_equipment": consumed,
 		"suffered_injury": bool(active_expedition.get("suffered_injury", false)),
 		"stat_deltas": total_stat_deltas,
+		"decisions_made": [],
+		"discoveries": discoveries,
+		"condition_after": lead_survivor.get_condition_summary() if lead_survivor != null else "",
+	}
+
+	completed_reports.append(report)
+	if completed_reports.size() > 50:
+		completed_reports.pop_front()
+
+	active_expedition.clear()
+	expedition_completed.emit(report)
+	return report
+
+
+# =============================================================================
+# V0.7.0: REAL-TIME 2.5D PLAYABLE SCAVENGING BACKPACK & EXTRACTION HELPERS
+# =============================================================================
+
+func transfer_container_item_to_backpack(container_loot: Dictionary, item_id: String, qty: int = 1) -> Dictionary:
+	if not is_tactical_expedition_active() or qty <= 0:
+		return {"ok": false, "reason": ""}
+	var avail := int(container_loot.get(item_id, 0))
+	if avail <= 0:
+		return {"ok": false, "reason": ""}
+	var wb := get_backpack_weight_breakdown()
+	var unit_w := maxf(0.05, float(ItemDB.get_item(item_id).get("weight", 0.5)))
+	var max_fit := int(floor((float(wb["free_kg"]) + 0.005) / unit_w))
+	if max_fit <= 0:
+		return {"ok": false, "reason": tr("SCAV_ERR_BACKPACK_FULL")}
+	var take := mini(mini(qty, avail), max_fit)
+	container_loot[item_id] = avail - take
+	if int(container_loot[item_id]) <= 0:
+		container_loot.erase(item_id)
+
+	var carried: Dictionary = active_expedition.get("carried_loot", {})
+	carried[item_id] = int(carried.get(item_id, 0)) + take
+	active_expedition["carried_loot"] = carried
+
+	if item_id == "backpack":
+		var packed: Dictionary = active_expedition.get("packed_gear", {})
+		if int(packed.get("backpack", 0)) == 0 and int(carried.get("backpack", 0)) == take:
+			active_expedition["max_capacity_kg"] = float(active_expedition.get("max_capacity_kg", 20.0)) + 6.0
+
+	tactical_session_updated.emit(get_active_expedition())
+	return {"ok": true, "taken": take}
+
+
+func drop_backpack_item_to_container(container_loot: Dictionary, item_id: String, qty: int = 1) -> Dictionary:
+	if not is_tactical_expedition_active() or qty <= 0:
+		return {"ok": false}
+	var carried: Dictionary = active_expedition.get("carried_loot", {})
+	var have := int(carried.get(item_id, 0))
+	if have <= 0:
+		return {"ok": false}
+	var drop := mini(qty, have)
+	carried[item_id] = have - drop
+	if int(carried[item_id]) <= 0:
+		carried.erase(item_id)
+	active_expedition["carried_loot"] = carried
+
+	container_loot[item_id] = int(container_loot.get(item_id, 0)) + drop
+	tactical_session_updated.emit(get_active_expedition())
+	return {"ok": true, "dropped": drop}
+
+
+func consume_packed_or_carried_item(item_id: String) -> bool:
+	if not is_tactical_expedition_active():
+		return false
+	if _consume_one_packed_gear(item_id):
+		tactical_session_updated.emit(get_active_expedition())
+		return true
+	var carried: Dictionary = active_expedition.get("carried_loot", {})
+	var have := int(carried.get(item_id, 0))
+	if have <= 0:
+		return false
+	carried[item_id] = have - 1
+	if int(carried[item_id]) <= 0:
+		carried.erase(item_id)
+	active_expedition["carried_loot"] = carried
+	tactical_session_updated.emit(get_active_expedition())
+	return true
+
+
+func count_packed_and_carried_item(item_id: String) -> int:
+	if not is_tactical_expedition_active():
+		return 0
+	var packed: Dictionary = active_expedition.get("packed_gear", {})
+	var carried: Dictionary = active_expedition.get("carried_loot", {})
+	return int(packed.get(item_id, 0)) + int(carried.get(item_id, 0))
+
+
+func count_ammo_in_pack(ammo_id: String) -> int:
+	var cnt := count_packed_and_carried_item(ammo_id)
+	if ammo_id == "ammo_9mm":
+		cnt += count_packed_and_carried_item("pistol_ammo")
+	return cnt
+
+
+func consume_ammo_in_pack(ammo_id: String) -> bool:
+	if consume_packed_or_carried_item(ammo_id):
+		return true
+	if ammo_id == "ammo_9mm":
+		return consume_packed_or_carried_item("pistol_ammo")
+	return false
+
+
+func complete_playable_district_return(
+	city_mgr: Node,
+	network: Node,
+	inv: Node,
+	lead_survivor: Node,
+	partner_survivor: Node,
+	containers_searched: int,
+	containers_total: int,
+	locks_opened: int,
+	elapsed_hours: float,
+	noise_peak: float,
+	found_blocker_key: bool,
+	found_trader: bool,
+	suffered_injury: bool,
+	stat_deltas: Dictionary
+) -> Dictionary:
+	if not is_tactical_expedition_active() or bool(active_expedition.get("outcome_applied", false)):
+		return {}
+
+	active_expedition["outcome_applied"] = true
+	active_expedition["active"] = false
+
+	var city_id := str(active_expedition.get("city_id", ""))
+	var dist_id := str(active_expedition.get("district_id", ""))
+	var packed: Dictionary = (active_expedition.get("packed_gear", {}) as Dictionary).duplicate()
+	var consumed: Dictionary = (active_expedition.get("consumed_gear", {}) as Dictionary).duplicate()
+	var carried: Dictionary = (active_expedition.get("carried_loot", {}) as Dictionary).duplicate()
+	var elapsed := maxf(0.10, elapsed_hours)
+
+	if int(packed.get("clean_water_bottle", 0)) > 0 and elapsed >= 0.95:
+		packed["clean_water_bottle"] = int(packed["clean_water_bottle"]) - 1
+		if int(packed["clean_water_bottle"]) <= 0:
+			packed.erase("clean_water_bottle")
+		consumed["clean_water_bottle"] = int(consumed.get("clean_water_bottle", 0)) + 1
+
+	if inv != null:
+		for gid in packed.keys():
+			var q := int(packed[gid])
+			if q > 0:
+				inv.add_train_item(str(gid), q)
+		for lid in carried.keys():
+			var q := int(carried[lid])
+			if q > 0:
+				inv.add_train_item(str(lid), q)
+
+	var total_c := maxi(1, containers_total)
+	var pct_delta := (float(containers_searched) / float(total_c)) * 100.0
+	if containers_searched >= total_c:
+		pct_delta = 100.0
+	var noise_z_delta := (noise_peak - 25.0) * 0.12
+	var dist_res: Dictionary = {}
+	if city_mgr != null:
+		dist_res = city_mgr.apply_district_expedition_result(
+			city_id,
+			dist_id,
+			pct_delta,
+			locks_opened,
+			noise_z_delta,
+			found_blocker_key,
+			found_trader,
+			network
+		)
+
+	if network != null and network.location_state.has(city_id):
+		var col: Dictionary = network.location_state[city_id].get("collected", {})
+		for iid in carried.keys():
+			col[iid] = int(col.get(iid, 0)) + int(carried[iid])
+		network.location_state[city_id]["collected"] = col
+
+	var loot_units := 0
+	for k in carried.keys():
+		loot_units += int(carried[k])
+	var morale_gain := 5.0 if loot_units >= 3 else (2.0 if loot_units >= 1 else -1.0)
+	for member in [lead_survivor, partner_survivor]:
+		if member != null:
+			member.apply_stat_delta({"morale": morale_gain})
+
+	var outcome_type := "successful" if (loot_units > 0 or containers_searched > 0) else "aborted"
+	if suffered_injury and loot_units > 0:
+		outcome_type = "partially_successful"
+
+	var discoveries: Array[String] = []
+	if found_blocker_key:
+		discoveries.append(tr("CITY_DISC_BLOCKER_KEY"))
+	if found_trader:
+		discoveries.append(tr("CITY_DISC_TRADER"))
+
+	var report := {
+		"expedition_id": str(active_expedition.get("id", "")),
+		"mode": "tactical",
+		"playable_2_5d": true,
+		"survivor_id": str(active_expedition.get("survivor_id", "")),
+		"survivor_ids": (active_expedition.get("survivor_ids", []) as Array).duplicate(),
+		"survivor_names": (active_expedition.get("survivor_names", []) as Array).duplicate(),
+		"location_id": city_id,
+		"city_id": city_id,
+		"area_id": dist_id,
+		"district_id": dist_id,
+		"outcome": outcome_type,
+		"time_spent_hours": elapsed,
+		"rooms_searched": containers_searched,
+		"rooms_total": total_c,
+		"locks_opened": locks_opened,
+		"district_remaining_pct": float(dist_res.get("loot_remaining_pct", 0.0)),
+		"district_cleared": bool(dist_res.get("is_cleared", false)),
+		"recovered_items": carried,
+		"returned_equipment": packed,
+		"consumed_equipment": consumed,
+		"suffered_injury": suffered_injury,
+		"stat_deltas": stat_deltas,
 		"decisions_made": [],
 		"discoveries": discoveries,
 		"condition_after": lead_survivor.get_condition_summary() if lead_survivor != null else "",

@@ -12,7 +12,7 @@ signal audio_settings_changed
 signal graphics_settings_changed
 
 const SETTINGS_PATH := "user://dead_express_settings.json"
-const SCHEMA_VERSION := 4
+const SCHEMA_VERSION := 5
 
 enum GraphicsQuality {
 	LOW = 0,       # Performance preset
@@ -363,7 +363,8 @@ func load_settings() -> void:
 		language = "vi"
 
 	var prev_schema := int(_raw_persisted.get("schema_version", 3))
-	show_perf_overlay = bool(_raw_persisted.get("show_perf_overlay", false)) if is_perf_overlay_available() else false
+	# V0.8.6 Screen D: Keep DEV PERF hidden by default on startup so the stormy sky & pine forest stay completely clean
+	show_perf_overlay = false
 	graphics_quality = clampi(int(_raw_persisted.get("graphics_quality", GraphicsQuality.MEDIUM)), 0, 2)
 	if prev_schema < SCHEMA_VERSION:
 		# Migrate pre-V0.5.3.1 settings smoothly onto optimized Balanced mobile defaults

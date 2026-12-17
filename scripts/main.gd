@@ -21,6 +21,7 @@ const RosterData := preload("res://data/character_roster_data.gd")
 const ItemDB := preload("res://data/item_database.gd")
 const JourneyBalanceScript := preload("res://data/journey_balance.gd")
 const ConstructionCatalog := preload("res://data/construction_catalog.gd")
+const IconDB := preload("res://data/item_icon_db.gd")
 const DayNightCycleScript := preload("res://systems/day_night_cycle.gd")
 const TrainAssemblyScript := preload("res://systems/train_assembly.gd")
 const TrainNavigationScript := preload("res://systems/train_navigation.gd")
@@ -37,25 +38,33 @@ const ScavengingManagerScript := preload("res://systems/scavenging_manager.gd")
 const NarrativeEventEngineScript := preload("res://systems/narrative_event_engine.gd")
 const SettlementManagerScript := preload("res://systems/settlement_manager.gd")
 const ConstructionManagerScript := preload("res://systems/construction_manager.gd")
+const TrainStationsManagerScript := preload("res://systems/train_stations.gd")
 const LivingExpressCoordinatorScript := preload("res://systems/living_express_coordinator.gd")
 
 const MainMenuScript := preload("res://ui/main_menu.gd")
 const CharacterSelectScript := preload("res://ui/character_select.gd")
-const IntroSequenceScript := preload("res://ui/intro_sequence.gd")
+const IntroSequenceScript := preload("res://ui/intro_dialogue.gd")
 const InventoryPanelScript := preload("res://ui/inventory_panel.gd")
+const KitchenPanelScript := preload("res://ui/kitchen_panel.gd")
+const RadioPanelScript := preload("res://ui/radio_panel.gd")
+const WorkbenchPanelScript := preload("res://ui/workbench_panel.gd")
+const MedicalPanelScript := preload("res://ui/medical_panel.gd")
 const JournalPanelScript := preload("res://ui/journal_panel.gd")
 const NightPrepPanelScript := preload("res://ui/night_prep_panel.gd")
 const MorningReportPanelScript := preload("res://ui/morning_report_panel.gd")
 const RailwayMapPanelScript := preload("res://ui/railway_map_panel.gd")
-const LocomotivePanelScript := preload("res://ui/locomotive_panel.gd")
+const LocomotivePanelScript := preload("res://ui/locomotive_console.gd")
 const StationPanelScript := preload("res://ui/station_panel.gd")
 const ScavengingPanelScript := preload("res://ui/scavenging_panel.gd")
 const RadioEventPanelScript := preload("res://ui/radio_event_panel.gd")
 const SettlementPanelScript := preload("res://ui/settlement_panel.gd")
 const ConstructionPanelScript := preload("res://ui/construction_panel.gd")
+const StationBuildPanelScript := preload("res://ui/station_build_panel.gd")
 const TrainMinimapScript := preload("res://ui/train_minimap.gd")
 const QADebugPanelScript := preload("res://ui/qa_debug_panel.gd")
 const CircularStationBtnScript := preload("res://ui/circular_station_button.gd")
+const UITheme := preload("res://ui/ui_theme.gd")
+const TacticalIconWidget := preload("res://ui/tactical_icon_widget.gd")
 const AtmosphericPostShader := preload("res://shaders/atmospheric_post.gdshader")
 const AtmosphericVignetteLightShader := preload("res://shaders/atmospheric_vignette_light.gdshader")
 
@@ -92,7 +101,9 @@ var scavenging_manager: Node
 var narrative_events: Node
 var settlement_manager: Node
 var construction_manager: Node3D
+var train_stations_manager: Node3D
 var _active_build_uid: String = ""
+var _active_large_station_build_type: String = ""
 
 # V0.6.0 ("The Living Express") modular systems & panels owned by LivingExpressCoordinator
 var v060: Node
@@ -107,7 +118,10 @@ var endgame_panel: Control
 var city_manager: Node
 var city_map_panel: Control
 var scavenging_expedition_panel: Control
+var train_events: Node
+var train_raid_system: Node
 var _route_travel_events_fired: int = 0
+var _skip_clock_frames_after_load: int = 0
 
 var stations: Dictionary = {}
 var selected_car_id: String = ""
@@ -134,6 +148,10 @@ var character_select: Control
 var intro_sequence: Control
 var settings_menu: Control
 var inventory_panel: Control
+var kitchen_panel: Control
+var radio_panel: Control
+var workbench_panel: Control
+var medical_panel: Control
 var journal_panel: Control
 var night_prep_panel: Control
 var morning_report_panel: Control
@@ -144,11 +162,34 @@ var scavenging_panel: Control
 var radio_event_panel: Control
 var settlement_panel: Control
 var construction_panel: Control
+var station_build_panel: Control
 var train_minimap: PanelContainer
 var qa_debug_panel: Control
 
-# Top-Left Aged Torn Paper Strip & Collapsible Management Drawer (HUD 2.0 / DX-02)
+# Top-Left Unified Gunmetal Steel Header & Collapsible Management Drawer (V0.8.6 Screen D)
 var top_left_paper_strip: PanelContainer
+var hud_fuel_strip_panel: PanelContainer
+var hud_fuel_bar: ProgressBar
+var hud_fuel_label: Label
+var header_city_summary_label: Label
+var quick_city_map_btn: Button
+var quick_build_station_btn: Button
+var right_top_bar_panel: PanelContainer
+var floor_switcher_panel: PanelContainer
+var floor_switcher_title_lbl: Label
+var floor_switcher_toggle_btn: Button
+var prev_cam_view_btn: Button
+var surv_status_dot: Panel
+var surv_status_dot_style: StyleBoxFlat
+var surv_hp_bar: ProgressBar
+var surv_hp_pct_lbl: Label
+var surv_stamina_bar: ProgressBar
+var surv_stamina_pct_lbl: Label
+var surv_hunger_lbl: Label
+var surv_thirst_lbl: Label
+var surv_morale_lbl: Label
+var surv_wound_badge_panel: PanelContainer
+var surv_wound_badge_lbl: Label
 var manage_drawer_btn: Button
 var manage_drawer_box: VBoxContainer
 var day_short_label: Label
@@ -257,6 +298,13 @@ var _station_circle_hover: StyleBoxFlat
 var _last_station_night_contrast: bool = false
 var _icon_cache: Dictionary = {}
 
+# V0.8.8 Pillar 2: Physical Walk-to-Interact state
+const STATION_INTERACT_ARRIVAL_DIST: float = 0.88
+var _pending_walk_station_id: String = ""
+var _pending_walk_expected_dest: Vector3 = Vector3.ZERO
+var _pending_walk_expected_region: String = ""
+var _pending_walk_survivor: CharacterBody3D = null
+
 # Action ID -> translation key mapping
 const ACTION_TR_KEYS: Dictionary = {
 	"Sleep (Restore Energy)": "A_SLEEP",
@@ -304,6 +352,11 @@ const ACTION_TR_KEYS: Dictionary = {
 	"Upgrade Furniture": "A_UPGRADE_FURN",
 	"Toggle Generator ON/OFF": "A_TOGGLE_GEN",
 	"Lock / Unlock Gangway Bulkhead": "A_TOGGLE_BULKHEAD",
+	"Build Large Station": "A_CONSTRUCT_FURN",
+	"Tend / Harvest Garden": "A_HARVEST_VEG",
+	"Filter Rainwater (No Fuel)": "A_COLLECT_WATER",
+	"Collect Rainwater Tank": "A_COLLECT_WATER",
+	"Open Advanced Workbench": "A_CRAFT_PARTS",
 }
 
 
@@ -328,6 +381,8 @@ func _ready() -> void:
 	city_manager = v060.city_manager
 	city_map_panel = v060.city_map_panel
 	scavenging_expedition_panel = v060.scavenging_expedition_panel
+	train_events = v060.train_events
+	train_raid_system = v060.train_raid_system
 	_sync_from_settings()
 	_refresh_all_localized_ui()
 	_update_safe_area_and_layout()
@@ -360,11 +415,15 @@ func _process(delta: float) -> void:
 	if is_gameplay and day_night != null:
 		var prev_abs_h := float(day_night.get_absolute_hours())
 		var radio_blocking: bool = (narrative_events != null and bool(narrative_events.has_pending_event()) and radio_event_panel != null and radio_event_panel.visible)
-		var overnight_blocking: bool = (night_prep_panel != null and night_prep_panel.visible) or (morning_report_panel != null and morning_report_panel.visible)
+		var overnight_blocking: bool = (night_prep_panel != null and night_prep_panel.visible) or (morning_report_panel != null and morning_report_panel.visible) or (train_raid_system != null and bool(train_raid_system.raid_active))
 		var endgame_blocking: bool = (endgame_manager != null and bool(endgame_manager.endgame_active))
-		var tactical_blocking: bool = (v060 != null and bool(v060.is_tactical_expedition_modal_open()))
-		if not radio_blocking and not overnight_blocking and not endgame_blocking and not tactical_blocking:
-			day_night.advance(delta)
+		var in_playable_scav: bool = (v060 != null and bool(v060.is_playable_scavenge_active()))
+		var tactical_blocking: bool = (v060 != null and bool(v060.is_tactical_expedition_modal_open()) and not in_playable_scav)
+		var scav_clock_mult := float(v060.scavenge_session.get_time_scale_modifier()) if in_playable_scav else 1.0
+		if _skip_clock_frames_after_load > 0:
+			_skip_clock_frames_after_load -= 1
+		elif not radio_blocking and not overnight_blocking and not endgame_blocking and not tactical_blocking:
+			day_night.advance(minf(delta, 0.12) * scav_clock_mult)
 		var new_abs_h := float(day_night.get_absolute_hours())
 		game_hours_delta = maxf(0.0, new_abs_h - prev_abs_h)
 		tscale = 0.0 if (day_night.paused or radio_blocking or overnight_blocking or endgame_blocking or tactical_blocking) else float(day_night.time_scale)
@@ -398,6 +457,12 @@ func _process(delta: float) -> void:
 		var eff_m := float(utilities_manager.get_station_efficiency_mult()) if utilities_manager != null else 1.0
 		var bot_b := int(party_manager.get_botanist_planter_bonus()) if party_manager != null else 0
 		construction_manager.step_production(game_hours_delta, eff_m, bot_b)
+	if is_gameplay and train_stations_manager != null:
+		if utilities_manager != null:
+			utilities_manager.large_stove_heat_bonus_c = float(train_stations_manager.get_cabin_heat_bonus_c())
+		if game_hours_delta > 0.0:
+			var rain_or_overcast: bool = (exterior_world == null or bool(exterior_world.rain_enabled) or str(exterior_world.weather_mode) in ["rain", "storm", "overcast", "fog"])
+			train_stations_manager.step_large_stations(game_hours_delta, rain_or_overcast)
 
 	if ambient_audio != null and exterior_world != null:
 		ambient_audio.train_speed_mps = exterior_world.speed_mps if exterior_world.motion_enabled else 0.0
@@ -423,6 +488,7 @@ func _process(delta: float) -> void:
 		elif not is_away:
 			active_survivor.step_controller(delta, tscale, raining, night)
 		if not is_away:
+			_update_pending_station_walk()
 			_update_active_station_progress_ring()
 			_check_contextual_stat_dialogue(delta)
 			_update_destination_ring(delta)
@@ -439,22 +505,24 @@ func _process(delta: float) -> void:
 			if trading_panel != null and trading_panel.visible:
 				trading_panel.refresh_ui()
 
-	if train_pivot != null and exterior_world != null:
-		var sway: Dictionary = exterior_world.get_carriage_sway()
-		train_pivot.position = sway["offset"]
-		train_pivot.rotation = sway["rot"]
+	var in_25d_scavenge: bool = (v060 != null and bool(v060.is_playable_scavenge_active()))
+	if not in_25d_scavenge:
+		if train_pivot != null and exterior_world != null:
+			var sway: Dictionary = exterior_world.get_carriage_sway()
+			train_pivot.position = sway["offset"]
+			train_pivot.rotation = sway["rot"]
 
-	if camera_rig != null and camera_rig.camera != null:
-		var cam_x: float = camera_rig.camera.position.x
-		var half_w: float = camera_rig.get_visible_half_width()
-		if exterior_world != null:
-			if absf(cam_x - _last_cull_light_cam_x) > 0.08 or absf(half_w - _last_cull_light_half_w) > 0.08:
-				_last_cull_light_cam_x = cam_x
-				_last_cull_light_half_w = half_w
-				exterior_world.cull_lights_for_camera(cam_x, half_w)
-			exterior_world.set_camera_view(cam_x, half_w)
-		if train_assembly != null:
-			train_assembly.update_carriage_culling(cam_x, half_w, camera_rig.is_overview_active())
+		if camera_rig != null and camera_rig.camera != null:
+			var cam_x: float = camera_rig.camera.position.x
+			var half_w: float = camera_rig.get_visible_half_width()
+			if exterior_world != null:
+				if absf(cam_x - _last_cull_light_cam_x) > 0.08 or absf(half_w - _last_cull_light_half_w) > 0.08:
+					_last_cull_light_cam_x = cam_x
+					_last_cull_light_half_w = half_w
+					exterior_world.cull_lights_for_camera(cam_x, half_w)
+				exterior_world.set_camera_view(cam_x, half_w)
+			if train_assembly != null:
+				train_assembly.update_carriage_culling(cam_x, half_w, camera_rig.is_overview_active())
 
 	if _dialogue_hide_timer > 0.0:
 		_dialogue_hide_timer -= delta
@@ -469,7 +537,7 @@ func _process(delta: float) -> void:
 		if _tooltip_timer <= 0.0 and tooltip_panel != null:
 			tooltip_panel.visible = false
 
-	if is_gameplay:
+	if is_gameplay and not in_25d_scavenge:
 		_update_projected_markers()
 		_update_survivor_floating_elements()
 
@@ -498,6 +566,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			scavenging_panel.close_panel()
 		elif settlement_panel != null and settlement_panel.visible:
 			settlement_panel.close_panel()
+		elif station_build_panel != null and station_build_panel.visible:
+			station_build_panel.close_panel()
 		elif construction_panel != null and construction_panel.visible:
 			_on_build_placement_cancelled()
 		elif night_prep_panel != null and night_prep_panel.visible:
@@ -506,6 +576,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			inventory_panel.close_inventory()
 		elif journal_panel != null and journal_panel.visible:
 			journal_panel.close_journal()
+		elif v060 != null and bool(v060.is_playable_scavenge_active()):
+			if v060.scavenge_hud != null and bool(v060.scavenge_hud.is_loot_overlay_open()):
+				v060.scavenge_hud.close_loot_overlay()
+			elif v060.scavenge_hud != null and v060.scavenge_hud.door_popover != null and v060.scavenge_hud.door_popover.visible:
+				v060.scavenge_hud.close_door_popover()
+			elif settings_menu != null:
+				_open_settings("general")
 		elif app_mode == AppMode.GAMEPLAY and not selected_station_id.is_empty():
 			_close_station_card()
 		elif app_mode == AppMode.GAMEPLAY and settings_menu != null:
@@ -535,9 +612,13 @@ func _enter_main_menu() -> void:
 	if scavenging_panel != null: scavenging_panel.visible = false
 	if radio_event_panel != null: radio_event_panel.visible = false
 	if settlement_panel != null: settlement_panel.visible = false
+	if station_build_panel != null: station_build_panel.visible = false
 	if construction_panel != null: construction_panel.close_panel()
 	if construction_manager != null: construction_manager.cancel_preview()
-	if v060 != null: v060.close_v060_modals()
+	if v060 != null:
+		if bool(v060.is_playable_scavenge_active()):
+			v060.scavenge_session._teardown_session_world()
+		v060.close_v060_modals()
 	if main_menu != null:
 		main_menu.refresh_save_state()
 		main_menu.visible = true
@@ -577,9 +658,14 @@ func _close_all_gameplay_modals() -> void:
 	_modal_event_queue.clear()
 	_previous_modal_before_radio = ""
 	_open_loco_on_arrival = false
+	cancel_pending_station_walk(false)
 	if manage_drawer_box != null: manage_drawer_box.visible = false
 	if settings_menu != null: settings_menu.visible = false
 	if inventory_panel != null: inventory_panel.visible = false
+	if kitchen_panel != null: kitchen_panel.visible = false
+	if radio_panel != null: radio_panel.visible = false
+	if workbench_panel != null: workbench_panel.visible = false
+	if medical_panel != null: medical_panel.visible = false
 	if journal_panel != null: journal_panel.visible = false
 	if night_prep_panel != null: night_prep_panel.visible = false
 	if morning_report_panel != null: morning_report_panel.visible = false
@@ -589,6 +675,7 @@ func _close_all_gameplay_modals() -> void:
 	if scavenging_panel != null: scavenging_panel.visible = false
 	if radio_event_panel != null: radio_event_panel.visible = false
 	if settlement_panel != null: settlement_panel.visible = false
+	if station_build_panel != null: station_build_panel.visible = false
 	if construction_panel != null: construction_panel.close_panel()
 	if construction_manager != null: construction_manager.cancel_preview()
 	if qa_debug_panel != null: qa_debug_panel.visible = false
@@ -614,10 +701,13 @@ func _prepare_new_game_world(profile: Resource, starting_ids: Array = []) -> voi
 	settlement_manager.reset_for_new_game()
 	night_cycle_manager.reset_for_new_game()
 	_active_build_uid = ""
+	_active_large_station_build_type = ""
 	if train_assembly != null:
 		train_assembly.import_custom_names({})
 	if construction_manager != null:
 		construction_manager.reset_for_new_game()
+	if train_stations_manager != null:
+		train_stations_manager.reset_for_new_game()
 	if inventory_system != null:
 		inventory_system.set_bonus_storage_capacity(0)
 
@@ -658,6 +748,7 @@ func _on_continue_or_load_requested() -> void:
 	_close_all_gameplay_modals()
 	var profile := RosterData.get_profile_by_id(gs.selected_character_id)
 	day_night.set_time_state(gs.saved_day, gs.saved_hour)
+	_skip_clock_frames_after_load = 1
 	_last_phase_name = day_night.get_phase_name()
 	_travel_event_km_accum = 0.0
 	inventory_system.import_save_data(gs.saved_inventory)
@@ -672,11 +763,14 @@ func _on_continue_or_load_requested() -> void:
 	dialogue_system.import_save_data(gs.saved_dialogue)
 	journal_system.import_save_data(gs.saved_journal)
 	_active_build_uid = ""
+	_active_large_station_build_type = ""
 	if train_assembly != null:
 		train_assembly.import_custom_names(gs.saved_custom_carriage_names)
 	if construction_manager != null:
 		construction_manager.import_save_data(gs.saved_construction)
 		inventory_system.set_bonus_storage_capacity(construction_manager.get_total_storage_bonus())
+	if train_stations_manager != null:
+		train_stations_manager.import_save_data(gs.saved_large_train_stations)
 	if camera_rig != null and not gs.saved_camera_state.is_empty():
 		camera_rig.import_camera_state(gs.saved_camera_state)
 
@@ -864,6 +958,21 @@ func _build_3d_scene() -> void:
 	construction_manager.station_removed.connect(_on_dynamic_station_removed)
 	construction_manager.furniture_changed.connect(_on_furniture_changed)
 	construction_manager.production_ready.connect(_on_furniture_production_ready)
+
+	train_stations_manager = TrainStationsManagerScript.new()
+	train_stations_manager.name = "TrainStationsManager"
+	train_pivot.add_child(train_stations_manager)
+	train_stations_manager.bind_systems(train_assembly, navigation, inventory_system)
+	train_stations_manager.station_created.connect(_on_dynamic_station_created)
+	train_stations_manager.station_removed.connect(_on_dynamic_station_removed)
+	train_stations_manager.large_stations_changed.connect(func() -> void:
+		if utilities_manager != null:
+			utilities_manager.large_stove_heat_bonus_c = float(train_stations_manager.get_cabin_heat_bonus_c())
+	)
+	train_stations_manager.station_notification.connect(func(m_vi: String, m_en: String) -> void:
+		var is_vi := TranslationServer.get_locale().begins_with("vi")
+		_show_notification(m_vi if is_vi else m_en)
+	)
 
 	# Grounded destination feedback ring on floor tap
 	destination_ring = MeshInstance3D.new()
@@ -1171,6 +1280,10 @@ func _build_post_process_layer() -> void:
 func _get_icon(icon_name: String) -> Texture2D:
 	if _icon_cache.has(icon_name):
 		return _icon_cache[icon_name]
+	if IconDB.has_station_icon(icon_name):
+		var st_tex: Texture2D = IconDB.get_station_icon(icon_name)
+		_icon_cache[icon_name] = st_tex
+		return st_tex
 	var path := "res://assets/icons/interactions/icon_%s.png" % icon_name
 	var tex: Texture2D = load(path) as Texture2D if ResourceLoader.exists(path) else null
 	_icon_cache[icon_name] = tex
@@ -1231,100 +1344,176 @@ func _build_ui_layers() -> void:
 	top_bar.add_theme_constant_override("separation", 10)
 	root_vbox.add_child(top_bar)
 
-	# TOP-LEFT: Torn Aged Paper Strip (Day + Analog Clock + 24h Clock + Thermometer + Temp + Weather)
+	# TOP-LEFT: Unified Dark Gunmetal Steel Header (`NGÀY 1 • 06:38 • +12°C • Bãi Ray Krasny • Dọn 0/6` + subtitle)
 	var left_col := VBoxContainer.new()
 	left_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	left_col.add_theme_constant_override("separation", 3)
+	left_col.add_theme_constant_override("separation", 5)
 	top_bar.add_child(left_col)
 
 	top_left_paper_strip = _make_torn_paper_top_strip()
-	top_left_paper_strip.name = "AgedPaperInfoStrip"
+	top_left_paper_strip.name = "GunmetalTopHeaderStrip"
 	top_left_paper_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	left_col.add_child(top_left_paper_strip)
 
 	var pv := VBoxContainer.new()
 	pv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pv.add_theme_constant_override("separation", 1)
+	pv.add_theme_constant_override("separation", 2)
 	top_left_paper_strip.add_child(pv)
 
 	var paper_row := HBoxContainer.new()
 	paper_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	paper_row.add_theme_constant_override("separation", 8)
+	paper_row.add_theme_constant_override("separation", 7)
 	pv.add_child(paper_row)
 
 	day_short_label = Label.new()
 	day_short_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	day_short_label.add_theme_font_size_override("font_size", 14)
-	day_short_label.add_theme_color_override("font_color", Color(0.16, 0.14, 0.12))
+	day_short_label.add_theme_font_size_override("font_size", UITheme.FONT_BODY)
+	day_short_label.add_theme_color_override("font_color", UITheme.COLOR_TEXT_PRIMARY)
 	paper_row.add_child(day_short_label)
 
-	var clk_ico := TextureRect.new()
-	clk_ico.texture = _get_hud_icon("icon_clock")
-	clk_ico.custom_minimum_size = Vector2(20, 20)
-	clk_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	clk_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	clk_ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	paper_row.add_child(clk_ico)
+	var dot1 := Label.new()
+	dot1.text = "•"
+	dot1.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dot1.add_theme_font_size_override("font_size", UITheme.FONT_LABEL)
+	dot1.add_theme_color_override("font_color", UITheme.COLOR_TEXT_MUTED)
+	paper_row.add_child(dot1)
 
 	day_clock_label = Label.new()
 	day_clock_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	day_clock_label.add_theme_font_size_override("font_size", 20)
-	day_clock_label.add_theme_color_override("font_color", Color(0.08, 0.08, 0.08))
+	day_clock_label.add_theme_font_size_override("font_size", UITheme.FONT_SUBTITLE)
+	day_clock_label.add_theme_color_override("font_color", Color(1.0, 0.90, 0.66))
 	paper_row.add_child(day_clock_label)
 
-	var th_ico := TextureRect.new()
-	th_ico.texture = _get_hud_icon("icon_thermometer")
-	th_ico.custom_minimum_size = Vector2(18, 20)
-	th_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	th_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	th_ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	paper_row.add_child(th_ico)
+	var dot2 := Label.new()
+	dot2.text = "•"
+	dot2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dot2.add_theme_font_size_override("font_size", UITheme.FONT_LABEL)
+	dot2.add_theme_color_override("font_color", UITheme.COLOR_TEXT_MUTED)
+	paper_row.add_child(dot2)
 
 	temp_label = Label.new()
 	temp_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	temp_label.add_theme_font_size_override("font_size", 16)
-	temp_label.add_theme_color_override("font_color", Color(0.54, 0.21, 0.12))
+	temp_label.add_theme_font_size_override("font_size", UITheme.FONT_BODY)
+	temp_label.add_theme_color_override("font_color", UITheme.COLOR_AMBER)
 	paper_row.add_child(temp_label)
+
+	var dot3 := Label.new()
+	dot3.text = "•"
+	dot3.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dot3.add_theme_font_size_override("font_size", UITheme.FONT_LABEL)
+	dot3.add_theme_color_override("font_color", UITheme.COLOR_TEXT_MUTED)
+	paper_row.add_child(dot3)
+
+	header_city_summary_label = Label.new()
+	header_city_summary_label.name = "HeaderCitySummaryLabel"
+	header_city_summary_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header_city_summary_label.add_theme_font_size_override("font_size", UITheme.FONT_BODY)
+	header_city_summary_label.add_theme_color_override("font_color", UITheme.COLOR_TEXT_PRIMARY)
+	paper_row.add_child(header_city_summary_label)
 
 	weather_temp_label = Label.new()
 	weather_temp_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	weather_temp_label.add_theme_font_size_override("font_size", 10)
-	weather_temp_label.add_theme_color_override("font_color", Color(0.28, 0.26, 0.24))
+	weather_temp_label.add_theme_font_size_override("font_size", UITheme.FONT_SMALL)
+	weather_temp_label.add_theme_color_override("font_color", UITheme.COLOR_TEXT_SECONDARY)
 	pv.add_child(weather_temp_label)
 
+	# V0.8.8 Pillar 6.1: Crisp Monochrome Diesel Fuel & Next-City Route Requirement Bar
+	hud_fuel_strip_panel = PanelContainer.new()
+	hud_fuel_strip_panel.name = "TrainHUDFuelRouteStrip"
+	hud_fuel_strip_panel.add_theme_stylebox_override("panel", UITheme.make_monochrome_panel(10, 6, 2, UITheme.COLOR_BORDER_ASH, UITheme.COLOR_GUNMETAL_HEADER))
+	hud_fuel_strip_panel.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			_open_locomotive_panel()
+	)
+	left_col.add_child(hud_fuel_strip_panel)
+
+	var fuel_h := HBoxContainer.new()
+	fuel_h.add_theme_constant_override("separation", 8)
+	fuel_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_fuel_strip_panel.add_child(fuel_h)
+
+	fuel_h.add_child(IconDB.make_icon_rect("diesel_can", 24.0))
+
+	var fuel_v := VBoxContainer.new()
+	fuel_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fuel_v.add_theme_constant_override("separation", 3)
+	fuel_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fuel_h.add_child(fuel_v)
+
+	hud_fuel_label = Label.new()
+	hud_fuel_label.name = "TrainHUDFuelRouteLabel"
+	hud_fuel_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITheme.style_label(hud_fuel_label, UITheme.FONT_TINY, UITheme.COLOR_TEXT_PRIMARY, true)
+	fuel_v.add_child(hud_fuel_label)
+
+	hud_fuel_bar = ProgressBar.new()
+	hud_fuel_bar.name = "TrainHUDFuelRouteBar"
+	hud_fuel_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_fuel_bar.max_value = 400.0
+	hud_fuel_bar.value = 160.0
+	UITheme.style_monochrome_progress_bar(hud_fuel_bar, true, Vector2(280.0, 6.0))
+	fuel_v.add_child(hud_fuel_bar)
+
 	# Restrained contextual Engine Idling Warning chip (shown only when stopped + engine running + burning fuel)
-	engine_idle_warn_btn = _make_minimal_btn("", Vector2(210, 28))
+	engine_idle_warn_btn = _make_minimal_btn("", Vector2(210, 30))
 	engine_idle_warn_btn.name = "EngineIdleWarningButton"
 	engine_idle_warn_btn.visible = false
-	engine_idle_warn_btn.add_theme_color_override("font_color", Color(0.98, 0.78, 0.36))
+	engine_idle_warn_btn.add_theme_color_override("font_color", UITheme.COLOR_AMBER)
 	engine_idle_warn_btn.pressed.connect(_open_locomotive_panel)
 	left_col.add_child(engine_idle_warn_btn)
 
-	# HUD 2.0 / DX-02 Fix: Compact top-left toggle row (collapsed by default so upper-deck targets stay 100% unobstructed!)
+	# Quick Icon-Button Row: [Bản đồ khu phố], [Quản lý], [Mục tiêu]
 	var quick_left_row := HBoxContainer.new()
+	quick_left_row.name = "QuickLeftActionRow"
 	quick_left_row.add_theme_constant_override("separation", 6)
 	left_col.add_child(quick_left_row)
 
-	manage_drawer_btn = _make_minimal_btn(tr("HUD_MANAGE_BTN"), Vector2(124, 42))
+	quick_city_map_btn = _make_minimal_btn(tr("HUD_QUICK_CITY_MAP"), Vector2(142, 38))
+	quick_city_map_btn.name = "QuickCityMapButton"
+	quick_city_map_btn.icon = _get_icon("observe")
+	quick_city_map_btn.expand_icon = true
+	UITheme.style_tactile_button(quick_city_map_btn, UITheme.FONT_SMALL, false, true, 6, 10, 5)
+	quick_city_map_btn.pressed.connect(func() -> void:
+		if v060 != null:
+			if locomotive_system != null and not bool(locomotive_system.is_stationary()):
+				_open_railway_map()
+			else:
+				v060.open_city_map()
+	)
+	quick_left_row.add_child(quick_city_map_btn)
+
+	quick_build_station_btn = _make_minimal_btn("Xây trạm" if TranslationServer.get_locale().begins_with("vi") else "Build Station", Vector2(106, 38))
+	quick_build_station_btn.name = "QuickBuildStationButton"
+	quick_build_station_btn.icon = _get_icon("craft")
+	quick_build_station_btn.expand_icon = true
+	UITheme.style_tactile_button(quick_build_station_btn, UITheme.FONT_SMALL, false, false, 6, 10, 5)
+	quick_build_station_btn.pressed.connect(func() -> void: _open_station_build_panel("large_stations"))
+	quick_left_row.add_child(quick_build_station_btn)
+
+	manage_drawer_btn = _make_minimal_btn(tr("HUD_QUICK_MANAGE"), Vector2(108, 38))
 	manage_drawer_btn.name = "ManageDrawerToggleButton"
-	manage_drawer_btn.add_theme_font_size_override("font_size", 12)
-	manage_drawer_btn.add_theme_color_override("font_color", Color(0.95, 0.88, 0.72))
+	manage_drawer_btn.icon = _get_hud_icon("icon_supplies_box")
+	manage_drawer_btn.expand_icon = true
+	UITheme.style_tactile_button(manage_drawer_btn, UITheme.FONT_SMALL, false, false, 6, 10, 5)
 	manage_drawer_btn.pressed.connect(func() -> void:
 		if manage_drawer_box != null:
 			manage_drawer_box.visible = not manage_drawer_box.visible
-			manage_drawer_btn.text = tr("HUD_MANAGE_OPEN") if manage_drawer_box.visible else tr("HUD_MANAGE_BTN")
+			UITheme.style_tactile_button(manage_drawer_btn, UITheme.FONT_SMALL, false, manage_drawer_box.visible, 6, 10, 5)
 			_last_marker_sel_sig = ""
 			if ambient_audio != null and ambient_audio.has_method("play_ui_sfx"):
 				ambient_audio.play_ui_sfx("open" if manage_drawer_box.visible else "close")
 	)
 	quick_left_row.add_child(manage_drawer_btn)
 
-	objectives_btn = _make_minimal_btn(tr("HUD_OBJ_BTN"), Vector2(102, 42))
+	objectives_btn = _make_minimal_btn(tr("HUD_QUICK_OBJECTIVES"), Vector2(106, 38))
 	objectives_btn.name = "ObjectivesToggleButton"
-	objectives_btn.add_theme_font_size_override("font_size", 12)
+	objectives_btn.icon = _get_icon("radio")
+	objectives_btn.expand_icon = true
+	UITheme.style_tactile_button(objectives_btn, UITheme.FONT_SMALL, false, false, 6, 10, 5)
 	objectives_btn.pressed.connect(func() -> void:
 		if objective_panel != null:
 			objective_panel.visible = not objective_panel.visible
+			UITheme.style_tactile_button(objectives_btn, UITheme.FONT_SMALL, false, objective_panel.visible, 6, 10, 5)
 			_last_marker_sel_sig = ""
 			if ambient_audio != null and ambient_audio.has_method("play_ui_sfx"):
 				ambient_audio.play_ui_sfx("select")
@@ -1444,49 +1633,65 @@ func _build_ui_layers() -> void:
 	top_sp2.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_bar.add_child(top_sp2)
 
-	# TOP-RIGHT: Labeled Camera Shortcuts (Focus | Overview | Reset) + Time Speed + Settings + Menu (42-44px comfortable touch targets)
+	# TOP-RIGHT: Unified Single Dark Steel Control Strip ([Nhân vật], [Toàn cảnh], | [||] [1x] [3x] |, [Cài đặt], [Menu])
+	right_top_bar_panel = PanelContainer.new()
+	right_top_bar_panel.name = "UnifiedTopRightControlStrip"
+	right_top_bar_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	right_top_bar_panel.add_theme_stylebox_override("panel", UITheme.make_gunmetal_panel(UITheme.COLOR_STEEL_BORDER, 6, 8, 5, UITheme.COLOR_GUNMETAL_HEADER))
+	top_bar.add_child(right_top_bar_panel)
+
 	right_top_bar = HBoxContainer.new()
 	right_top_bar.add_theme_constant_override("separation", 6)
 	right_top_bar.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	top_bar.add_child(right_top_bar)
+	right_top_bar_panel.add_child(right_top_bar)
 
-	cam_focus_btn = _make_minimal_btn(tr("HUD_CAM_FOCUS"), Vector2(88, 42))
+	cam_focus_btn = _make_minimal_btn(tr("HUD_STRIP_CHARACTER"), Vector2(96, 36))
 	cam_focus_btn.icon = _get_hud_icon("icon_cam_focus")
 	cam_focus_btn.expand_icon = true
 	cam_focus_btn.name = "CamFocusSurvivorButton"
+	UITheme.style_tactile_button(cam_focus_btn, UITheme.FONT_SMALL, false, false, 5, 9, 4)
 	cam_focus_btn.pressed.connect(focus_selected_survivor)
 	right_top_bar.add_child(cam_focus_btn)
 
-	cam_train_btn = _make_minimal_btn(tr("HUD_CAM_OVERVIEW"), Vector2(92, 42))
+	cam_train_btn = _make_minimal_btn(tr("HUD_STRIP_OVERVIEW"), Vector2(98, 36))
 	cam_train_btn.icon = _get_hud_icon("icon_cam_train")
 	cam_train_btn.expand_icon = true
 	cam_train_btn.name = "CamViewTrainButton"
+	UITheme.style_tactile_button(cam_train_btn, UITheme.FONT_SMALL, false, false, 5, 9, 4)
 	cam_train_btn.pressed.connect(view_entire_train)
 	right_top_bar.add_child(cam_train_btn)
 
-	cam_reset_btn = _make_minimal_btn(tr("HUD_CAM_RESET"), Vector2(82, 42))
-	cam_reset_btn.icon = _get_hud_icon("icon_cam_reset")
-	cam_reset_btn.expand_icon = true
+	cam_reset_btn = _make_minimal_btn(tr("HUD_CAM_RESET"), Vector2(72, 36))
 	cam_reset_btn.name = "CamResetButton"
+	cam_reset_btn.visible = false
 	cam_reset_btn.pressed.connect(reset_camera_position)
 	right_top_bar.add_child(cam_reset_btn)
+
+	var vsep1 := VSeparator.new()
+	right_top_bar.add_child(vsep1)
 
 	for pair in [["pause", "||", 0.0], ["1x", "1x", 1.0], ["3x", "3x", 3.0]]:
 		var key: String = pair[0]
 		var txt: String = pair[1]
 		var spd: float = pair[2]
-		var b := _make_minimal_btn(txt, Vector2(44, 42))
+		var b := _make_minimal_btn(txt, Vector2(40, 36))
+		UITheme.style_tactile_button(b, UITheme.FONT_SMALL, false, false, 5, 8, 4)
 		b.pressed.connect(func() -> void: _set_time_speed(key, spd))
 		right_top_bar.add_child(b)
 		speed_buttons[key] = b
 	_highlight_speed_button("1x")
 
-	settings_btn = _make_minimal_btn("", Vector2(78, 42))
+	var vsep2 := VSeparator.new()
+	right_top_bar.add_child(vsep2)
+
+	settings_btn = _make_minimal_btn(tr("HUD_STRIP_SETTINGS"), Vector2(78, 36))
 	settings_btn.name = "SettingsButton"
+	UITheme.style_tactile_button(settings_btn, UITheme.FONT_SMALL, false, false, 5, 10, 4)
 	settings_btn.pressed.connect(func() -> void: _open_settings("general"))
 	right_top_bar.add_child(settings_btn)
 
-	menu_btn = _make_minimal_btn("", Vector2(66, 42))
+	menu_btn = _make_minimal_btn(tr("HUD_STRIP_MENU"), Vector2(68, 36))
+	UITheme.style_tactile_button(menu_btn, UITheme.FONT_SMALL, false, false, 5, 10, 4)
 	menu_btn.pressed.connect(func() -> void:
 		_save_current_session()
 		_enter_main_menu()
@@ -1552,6 +1757,17 @@ func _build_ui_layers() -> void:
 	station_actions_box.add_theme_constant_override("separation", 4)
 	sc_v.add_child(station_actions_box)
 
+	# V0.8.7 Pillar 4.3: Single Unified Collapsible Bottom-Left `Sơ đồ tàu` Control Block!
+	# Eliminates the duplicate stacked `Sơ đồ tàu` panel and duplicate `← Góc nhìn trước` button.
+	floor_switcher_panel = PanelContainer.new()
+	floor_switcher_panel.name = "TranslucentFloorSwitcherBox"
+	floor_switcher_panel.add_theme_stylebox_override("panel", UITheme.make_monochrome_panel(10, 7, 2, UITheme.COLOR_BORDER_ASH, UITheme.COLOR_GUNMETAL_TRANSLUCENT))
+	left_bot.add_child(floor_switcher_panel)
+
+	var fs_v := VBoxContainer.new()
+	fs_v.add_theme_constant_override("separation", 6)
+	floor_switcher_panel.add_child(fs_v)
+
 	train_minimap = TrainMinimapScript.new()
 	train_minimap.name = "TrainMinimap"
 	train_minimap.carriage_selected.connect(_on_minimap_carriage_selected)
@@ -1563,18 +1779,50 @@ func _build_ui_layers() -> void:
 			_last_float_cam_size = -1.0
 	)
 	train_minimap.rename_carriage_requested.connect(_on_carriage_renamed)
-	left_bot.add_child(train_minimap)
+	fs_v.add_child(train_minimap)
+	train_minimap.set_embedded_in_floor_switcher(true)
+
+	floor_switcher_title_lbl = Label.new()
+	floor_switcher_title_lbl.text = tr("HUD_FLOOR_MAP_HDR")
+	floor_switcher_title_lbl.visible = false
+	fs_v.add_child(floor_switcher_title_lbl)
+
+	var fs_ctrl_row := HBoxContainer.new()
+	fs_ctrl_row.add_theme_constant_override("separation", 6)
+	fs_v.add_child(fs_ctrl_row)
+
+	floor_switcher_toggle_btn = _make_minimal_btn(tr("HUD_FLOOR_MAP_HDR") + " ▾", Vector2(104, 34))
+	floor_switcher_toggle_btn.name = "UnifiedTrainLayoutToggleBtn"
+	UITheme.style_secondary_button(floor_switcher_toggle_btn, 12, false, 10, 4)
+	floor_switcher_toggle_btn.pressed.connect(func() -> void:
+		var next_exp: bool = not bool(train_minimap.is_expanded())
+		train_minimap.set_expanded(next_exp)
+		var arrow: String = " ▴" if next_exp else " ▾"
+		floor_switcher_toggle_btn.text = tr("HUD_FLOOR_MAP_HDR") + arrow
+		UITheme.style_secondary_button(floor_switcher_toggle_btn, 12, next_exp, 10, 4)
+	)
+	fs_ctrl_row.add_child(floor_switcher_toggle_btn)
 
 	floor_filter_bar = HBoxContainer.new()
 	floor_filter_bar.add_theme_constant_override("separation", 6)
-	left_bot.add_child(floor_filter_bar)
-	for fpair in [[-1, "HUD_FLOOR_ALL_LONG"], [1, "HUD_FLOOR_2F_LONG"], [0, "HUD_FLOOR_1F_LONG"]]:
+	fs_ctrl_row.add_child(floor_filter_bar)
+	for fpair in [[-1, "HUD_FLOOR_ALL"], [1, "HUD_FLOOR_2"], [0, "HUD_FLOOR_1"]]:
 		var fidx: int = int(fpair[0])
-		var fb := _make_minimal_btn(tr(str(fpair[1])), Vector2(84, 42))
+		var fb := _make_minimal_btn(tr(str(fpair[1])), Vector2(68, 34))
 		fb.set_meta("tr_key", str(fpair[1]))
 		fb.pressed.connect(func() -> void: _set_floor_filter(fidx))
 		floor_filter_bar.add_child(fb)
 		floor_filter_buttons[fidx] = fb
+
+	prev_cam_view_btn = _make_minimal_btn(tr("HUD_PREV_CAM_VIEW"), Vector2(126, 34))
+	prev_cam_view_btn.name = "FloorSwitcherPrevCamButton"
+	UITheme.style_secondary_button(prev_cam_view_btn, 12, false, 9, 4)
+	prev_cam_view_btn.pressed.connect(func() -> void:
+		if camera_rig != null:
+			camera_rig.return_to_previous_position(false)
+			_last_float_cam_size = -1.0
+	)
+	fs_ctrl_row.add_child(prev_cam_view_btn)
 
 	# BOTTOM-CENTER: Contextual Selected / Active Action & Progress Bar (auto-hidden when idle — Section 16 & 18!)
 	var center_bot := VBoxContainer.new()
@@ -1619,6 +1867,7 @@ func _build_ui_layers() -> void:
 	ctx_action_cancel_btn.name = "ContextCancelButton"
 	ctx_action_cancel_btn.add_theme_color_override("font_color", Color(0.96, 0.66, 0.56))
 	ctx_action_cancel_btn.pressed.connect(func() -> void:
+		cancel_pending_station_walk(false)
 		if active_survivor != null:
 			active_survivor.cancel_current_action(true)
 			if ambient_audio != null and ambient_audio.has_method("play_ui_sfx"):
@@ -1697,6 +1946,65 @@ func _build_ui_layers() -> void:
 	inventory_panel.closed.connect(_on_modal_closed)
 	inventory_panel.item_used.connect(_on_inventory_item_used)
 	hud_layer.add_child(inventory_panel)
+
+	kitchen_panel = KitchenPanelScript.new()
+	kitchen_panel.name = "KitchenPanel"
+	kitchen_panel.closed.connect(_on_modal_closed)
+	kitchen_panel.recipe_cooked.connect(func(_rid: String, _b: int, _rep: Dictionary) -> void:
+		if objective_tracker != null:
+			objective_tracker.complete_step("inspect_supplies")
+			objective_tracker.complete_step("check_food_water")
+		_refresh_clock_ui()
+		_refresh_survivor_card_ui()
+		_save_current_session()
+	)
+	hud_layer.add_child(kitchen_panel)
+
+	radio_panel = RadioPanelScript.new()
+	radio_panel.name = "RadioPanel"
+	radio_panel.closed.connect(_on_modal_closed)
+	radio_panel.intel_saved.connect(func(_cid: String, _fq: float, _hl: String) -> void:
+		_refresh_survivor_card_ui()
+		_save_current_session()
+	)
+	hud_layer.add_child(radio_panel)
+
+	workbench_panel = WorkbenchPanelScript.new()
+	workbench_panel.name = "WorkbenchPanel"
+	workbench_panel.closed.connect(_on_modal_closed)
+	workbench_panel.open_station_build_requested.connect(func() -> void: _open_station_build_panel("large_stations"))
+	workbench_panel.blueprint_crafted.connect(func(_bid: String, _rep: Dictionary) -> void:
+		_refresh_clock_ui()
+		_refresh_survivor_card_ui()
+		if v060 != null:
+			v060.refresh_hud()
+		_save_current_session()
+	)
+	hud_layer.add_child(workbench_panel)
+
+	station_build_panel = StationBuildPanelScript.new()
+	station_build_panel.name = "StationBuildPanel"
+	station_build_panel.closed.connect(_on_modal_closed)
+	station_build_panel.station_build_requested.connect(_on_large_station_build_requested)
+	station_build_panel.aux_blueprint_crafted.connect(func(_bid: String, _rep: Dictionary) -> void:
+		_refresh_clock_ui()
+		_refresh_survivor_card_ui()
+		if v060 != null:
+			v060.refresh_hud()
+		_save_current_session()
+	)
+	hud_layer.add_child(station_build_panel)
+
+	medical_panel = MedicalPanelScript.new()
+	medical_panel.name = "MedicalPanel"
+	medical_panel.closed.connect(_on_modal_closed)
+	medical_panel.treatment_applied.connect(func(_pid: String, _iid: String, _rep: Dictionary) -> void:
+		_refresh_survivor_card_ui()
+		if v060 != null:
+			v060.refresh_hud()
+		_save_current_session()
+	)
+	hud_layer.add_child(medical_panel)
 
 	journal_panel = JournalPanelScript.new()
 	journal_panel.name = "JournalPanel"
@@ -1793,94 +2101,228 @@ func _build_ui_layers() -> void:
 	)
 	hud_layer.add_child(settings_menu)
 
+	for legacy_modal in [
+		main_menu, journal_panel, night_prep_panel, morning_report_panel,
+		railway_map_panel, locomotive_panel, station_panel, scavenging_panel,
+		radio_event_panel, settlement_panel, construction_panel, settings_menu,
+	]:
+		if legacy_modal != null:
+			UITheme.apply_monochrome_modal_sweep(legacy_modal)
+
 
 func _build_photographic_survivor_card(parent: HBoxContainer) -> void:
-	# Authentic torn-edge distressed photographic survivor card modeled after REFS/ reference shots:
-	# Left: large crisp Name, Special Ability, rust-orange physical/mental condition tags, action + cancel.
-	# Right: large close-up monochrome portrait framed inside torn white photographic paper border.
+	# V0.8.6 Screen D — Bottom-Right Polished Survivor Card:
+	# - Crisp square portrait with online/status green dot
+	# - Bold Name + role + status (`Ổn định • Đang nghỉ`)
+	# - Clear horizontal crimson `Máu` bar + amber `Thể lực` bar with `%` readouts
+	# - Compact bottom icon row for hunger / thirst / morale
 	var card := PanelContainer.new()
 	card.name = "SurvivorPhotoCard"
-	card.custom_minimum_size = Vector2(292, 96)
+	card.custom_minimum_size = Vector2(318, 114)
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	card.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed:
 			_on_survivor_portrait_pressed()
 	)
-	var card_tex := load("res://assets/textures/torn_photo_card.png") as Texture2D
-	if card_tex != null:
-		var ct := StyleBoxTexture.new()
-		ct.texture = card_tex
-		ct.texture_margin_left = 8; ct.texture_margin_right = 8
-		ct.texture_margin_top = 8; ct.texture_margin_bottom = 8
-		ct.content_margin_left = 12; ct.content_margin_right = 12
-		ct.content_margin_top = 10; ct.content_margin_bottom = 10
-		card.add_theme_stylebox_override("panel", ct)
-	else:
-		var cs := StyleBoxFlat.new()
-		cs.bg_color = Color(0.08, 0.08, 0.085, 0.94)
-		cs.border_color = Color(0.76, 0.74, 0.68, 0.84)
-		cs.set_border_width_all(1)
-		cs.set_content_margin_all(10)
-		card.add_theme_stylebox_override("panel", cs)
+	card.add_theme_stylebox_override("panel", UITheme.make_gunmetal_panel(UITheme.COLOR_STEEL_BORDER, 6, 11, 9, UITheme.COLOR_GUNMETAL_BG))
 	parent.add_child(card)
 
 	var hbox := HBoxContainer.new()
 	hbox.add_theme_constant_override("separation", 10)
 	card.add_child(hbox)
 
+	# Crisp Square Portrait Frame + Status Green Dot
+	var port_holder := Control.new()
+	port_holder.custom_minimum_size = Vector2(72, 72)
+	port_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hbox.add_child(port_holder)
+
+	var port_frame := Panel.new()
+	port_frame.position = Vector2.ZERO
+	port_frame.size = Vector2(72, 72)
+	port_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	port_frame.add_theme_stylebox_override("panel", UITheme.make_gunmetal_panel(UITheme.COLOR_STEEL_BORDER, 5, 2, 2, Color(0.05, 0.06, 0.07, 1.0)))
+	port_holder.add_child(port_frame)
+
+	surv_portrait_btn = TextureButton.new()
+	surv_portrait_btn.name = "SurvivorPortraitButton"
+	surv_portrait_btn.position = Vector2(2, 2)
+	surv_portrait_btn.size = Vector2(68, 68)
+	surv_portrait_btn.custom_minimum_size = Vector2(68, 68)
+	surv_portrait_btn.ignore_texture_size = true
+	surv_portrait_btn.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_COVERED
+	surv_portrait_btn.pressed.connect(_on_survivor_portrait_pressed)
+	port_holder.add_child(surv_portrait_btn)
+
+	surv_status_dot = Panel.new()
+	surv_status_dot.name = "SurvivorOnlineStatusDot"
+	surv_status_dot.position = Vector2(59, 59)
+	surv_status_dot.size = Vector2(11, 11)
+	surv_status_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	surv_status_dot_style = StyleBoxFlat.new()
+	surv_status_dot_style.bg_color = UITheme.COLOR_SAFE_GREEN
+	surv_status_dot_style.border_color = Color(0.05, 0.06, 0.07, 0.96)
+	surv_status_dot_style.set_border_width_all(2)
+	surv_status_dot_style.set_corner_radius_all(6)
+	surv_status_dot.add_theme_stylebox_override("panel", surv_status_dot_style)
+	port_holder.add_child(surv_status_dot)
+
 	var info_col := VBoxContainer.new()
 	info_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info_col.add_theme_constant_override("separation", 2)
+	info_col.add_theme_constant_override("separation", 3)
 	hbox.add_child(info_col)
 
+	var name_row := HBoxContainer.new()
+	name_row.add_theme_constant_override("separation", 6)
+	info_col.add_child(name_row)
+
 	surv_name_lbl = Label.new()
-	surv_name_lbl.add_theme_font_size_override("font_size", 16)
-	surv_name_lbl.add_theme_color_override("font_color", Color(0.96, 0.95, 0.92))
-	info_col.add_child(surv_name_lbl)
+	surv_name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	surv_name_lbl.add_theme_font_size_override("font_size", UITheme.FONT_SUBTITLE)
+	surv_name_lbl.add_theme_color_override("font_color", UITheme.COLOR_TEXT_PRIMARY)
+	name_row.add_child(surv_name_lbl)
 
-	surv_occ_lbl = Label.new()
-	surv_occ_lbl.add_theme_font_size_override("font_size", 12)
-	surv_occ_lbl.add_theme_color_override("font_color", Color(0.78, 0.78, 0.76))
-	info_col.add_child(surv_occ_lbl)
-
-	surv_cond_lbl = Label.new()
-	surv_cond_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	surv_cond_lbl.add_theme_font_size_override("font_size", 12)
-	surv_cond_lbl.add_theme_color_override("font_color", Color(0.94, 0.56, 0.30))
-	info_col.add_child(surv_cond_lbl)
-
-	var act_row := HBoxContainer.new()
-	act_row.add_theme_constant_override("separation", 6)
-	info_col.add_child(act_row)
-
-	surv_action_lbl = Label.new()
-	surv_action_lbl.add_theme_font_size_override("font_size", 12)
-	surv_action_lbl.add_theme_color_override("font_color", Color(0.86, 0.88, 0.90))
-	act_row.add_child(surv_action_lbl)
-
-	surv_cancel_btn = _make_minimal_btn("X", Vector2(24, 20))
+	surv_cancel_btn = _make_minimal_btn("X", Vector2(24, 22))
 	surv_cancel_btn.visible = false
 	surv_cancel_btn.pressed.connect(func() -> void:
 		if active_survivor != null:
 			active_survivor.cancel_current_action(true)
 	)
-	act_row.add_child(surv_cancel_btn)
+	name_row.add_child(surv_cancel_btn)
+
+	var role_status_row := HBoxContainer.new()
+	role_status_row.add_theme_constant_override("separation", 5)
+	info_col.add_child(role_status_row)
+
+	surv_occ_lbl = Label.new()
+	surv_occ_lbl.add_theme_font_size_override("font_size", 12)
+	surv_occ_lbl.add_theme_color_override("font_color", UITheme.COLOR_TEXT_SECONDARY)
+	role_status_row.add_child(surv_occ_lbl)
+
+	var sep_dot := Label.new()
+	sep_dot.text = "•"
+	sep_dot.add_theme_font_size_override("font_size", 12)
+	sep_dot.add_theme_color_override("font_color", UITheme.COLOR_TEXT_MUTED)
+	role_status_row.add_child(sep_dot)
+
+	surv_cond_lbl = Label.new()
+	surv_cond_lbl.visible = false
+	info_col.add_child(surv_cond_lbl)
+
+	surv_action_lbl = Label.new()
+	surv_action_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	surv_action_lbl.clip_text = true
+	surv_action_lbl.add_theme_font_size_override("font_size", 12)
+	surv_action_lbl.add_theme_color_override("font_color", UITheme.COLOR_AMBER)
+	role_status_row.add_child(surv_action_lbl)
 
 	surv_action_bar = ProgressBar.new()
-	surv_action_bar.custom_minimum_size = Vector2(0, 5)
+	surv_action_bar.custom_minimum_size = Vector2(0, 4)
 	surv_action_bar.max_value = 1.0
 	surv_action_bar.show_percentage = false
 	surv_action_bar.visible = false
+	UITheme.style_slim_progress_bar(surv_action_bar, UITheme.COLOR_AMBER, Vector2(0, 4))
 	info_col.add_child(surv_action_bar)
 
-	# Monochrome Close-Up Portrait (tap to open detailed Bio/Journal, double-tap to focus camera)
-	surv_portrait_btn = TextureButton.new()
-	surv_portrait_btn.name = "SurvivorPortraitButton"
-	surv_portrait_btn.custom_minimum_size = Vector2(72, 74)
-	surv_portrait_btn.ignore_texture_size = true
-	surv_portrait_btn.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
-	surv_portrait_btn.pressed.connect(_on_survivor_portrait_pressed)
-	hbox.add_child(surv_portrait_btn)
+	# V0.8.8 Pillar 6.2: Stark Monochrome No-Auto-Heal Wound Status Badge
+	surv_wound_badge_panel = PanelContainer.new()
+	surv_wound_badge_panel.name = "SurvivorWoundStatusBadge"
+	surv_wound_badge_panel.visible = false
+	surv_wound_badge_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	surv_wound_badge_panel.add_theme_stylebox_override("panel", UITheme.make_slot_card(true, false, 6, 2, 2))
+	info_col.add_child(surv_wound_badge_panel)
+
+	surv_wound_badge_lbl = Label.new()
+	surv_wound_badge_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	surv_wound_badge_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITheme.style_label(surv_wound_badge_lbl, 11, UITheme.COLOR_TEXT_PRIMARY, true)
+	surv_wound_badge_panel.add_child(surv_wound_badge_lbl)
+
+	# Horizontal Crimson `Máu` Bar + `%` Readout
+	var hp_row := HBoxContainer.new()
+	hp_row.add_theme_constant_override("separation", 6)
+	info_col.add_child(hp_row)
+
+	var hp_tag := Label.new()
+	hp_tag.custom_minimum_size = Vector2(46, 0)
+	hp_tag.text = tr("DOSSIER_STAT_HP")
+	hp_tag.add_theme_font_size_override("font_size", 12)
+	hp_tag.add_theme_color_override("font_color", UITheme.COLOR_TEXT_SECONDARY)
+	hp_row.add_child(hp_tag)
+
+	surv_hp_bar = ProgressBar.new()
+	surv_hp_bar.name = "SurvivorCardHPBar"
+	surv_hp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	surv_hp_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	surv_hp_bar.max_value = 100.0
+	surv_hp_bar.value = 100.0
+	UITheme.style_slim_progress_bar(surv_hp_bar, UITheme.COLOR_CRIMSON, Vector2(96, 6))
+	hp_row.add_child(surv_hp_bar)
+
+	surv_hp_pct_lbl = Label.new()
+	surv_hp_pct_lbl.custom_minimum_size = Vector2(36, 0)
+	surv_hp_pct_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	surv_hp_pct_lbl.add_theme_font_size_override("font_size", 12)
+	surv_hp_pct_lbl.add_theme_color_override("font_color", UITheme.COLOR_TEXT_PRIMARY)
+	hp_row.add_child(surv_hp_pct_lbl)
+
+	# Horizontal Amber `Thể lực` Bar + `%` Readout
+	var st_row := HBoxContainer.new()
+	st_row.add_theme_constant_override("separation", 6)
+	info_col.add_child(st_row)
+
+	var st_tag := Label.new()
+	st_tag.custom_minimum_size = Vector2(46, 0)
+	st_tag.text = tr("DOSSIER_STAT_STAMINA")
+	st_tag.add_theme_font_size_override("font_size", 12)
+	st_tag.add_theme_color_override("font_color", UITheme.COLOR_TEXT_SECONDARY)
+	st_row.add_child(st_tag)
+
+	surv_stamina_bar = ProgressBar.new()
+	surv_stamina_bar.name = "SurvivorCardStaminaBar"
+	surv_stamina_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	surv_stamina_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	surv_stamina_bar.max_value = 100.0
+	surv_stamina_bar.value = 86.0
+	UITheme.style_slim_progress_bar(surv_stamina_bar, UITheme.COLOR_AMBER_GOLD, Vector2(96, 6))
+	st_row.add_child(surv_stamina_bar)
+
+	surv_stamina_pct_lbl = Label.new()
+	surv_stamina_pct_lbl.custom_minimum_size = Vector2(36, 0)
+	surv_stamina_pct_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	surv_stamina_pct_lbl.add_theme_font_size_override("font_size", 12)
+	surv_stamina_pct_lbl.add_theme_color_override("font_color", UITheme.COLOR_TEXT_PRIMARY)
+	st_row.add_child(surv_stamina_pct_lbl)
+
+	# Compact Bottom Icon Row for Hunger / Thirst / Morale
+	var sub_icons_row := HBoxContainer.new()
+	sub_icons_row.name = "SurvivorCardSecondaryVitalsRow"
+	sub_icons_row.add_theme_constant_override("separation", 10)
+	info_col.add_child(sub_icons_row)
+
+	var h_ic := TacticalIconWidget.new()
+	h_ic.setup_icon("hunger", Color(0.88, 0.66, 0.34), Vector2(13, 13))
+	sub_icons_row.add_child(h_ic)
+	surv_hunger_lbl = Label.new()
+	surv_hunger_lbl.add_theme_font_size_override("font_size", 11)
+	surv_hunger_lbl.add_theme_color_override("font_color", UITheme.COLOR_TEXT_SECONDARY)
+	sub_icons_row.add_child(surv_hunger_lbl)
+
+	var t_ic := TacticalIconWidget.new()
+	t_ic.setup_icon("thirst", Color(0.46, 0.78, 0.96), Vector2(13, 13))
+	sub_icons_row.add_child(t_ic)
+	surv_thirst_lbl = Label.new()
+	surv_thirst_lbl.add_theme_font_size_override("font_size", 11)
+	surv_thirst_lbl.add_theme_color_override("font_color", UITheme.COLOR_TEXT_SECONDARY)
+	sub_icons_row.add_child(surv_thirst_lbl)
+
+	var m_ic := TacticalIconWidget.new()
+	m_ic.setup_icon("morale", Color(0.56, 0.84, 0.62), Vector2(13, 13))
+	sub_icons_row.add_child(m_ic)
+	surv_morale_lbl = Label.new()
+	surv_morale_lbl.add_theme_font_size_override("font_size", 11)
+	surv_morale_lbl.add_theme_color_override("font_color", UITheme.COLOR_TEXT_SECONDARY)
+	sub_icons_row.add_child(surv_morale_lbl)
 
 
 func _on_survivor_portrait_pressed() -> void:
@@ -2100,6 +2542,9 @@ func _on_viewport_tapped(screen_pos: Vector2, is_double_tap: bool) -> void:
 		return
 	if _is_any_modal_open():
 		return
+	if v060 != null and bool(v060.is_playable_scavenge_active()):
+		v060.scavenge_session.handle_viewport_tap(screen_pos, is_double_tap)
+		return
 	# When the selected survivor is away scavenging, disable direct onboard movement/station commands for them
 	if _is_active_survivor_away():
 		_show_notification(tr("HUD_SURVIVOR_AWAY"))
@@ -2140,6 +2585,8 @@ func _on_viewport_tapped(screen_pos: Vector2, is_double_tap: bool) -> void:
 		var col: Object = surv_hit.get("collider")
 		if col != null and col.has_meta("survivor_node") and active_survivor != null:
 			var tapped_s: CharacterBody3D = col.get_meta("survivor_node")
+			if tapped_s != active_survivor:
+				cancel_pending_station_walk(false)
 			if party_manager != null and tapped_s != null and tapped_s.profile != null:
 				party_manager.select_survivor(str(tapped_s.profile.id), false)
 			else:
@@ -2148,7 +2595,7 @@ func _on_viewport_tapped(screen_pos: Vector2, is_double_tap: bool) -> void:
 			_refresh_floor_filter_ui()
 			return
 
-	# 2. Tap 3D station hitbox
+	# 2. Tap 3D station hitbox -> obey V0.8.8 Physical Walk-to-Interact
 	var query := PhysicsRayQueryParameters3D.create(ray_origin, ray_origin + ray_dir * 80.0, 2)
 	query.collide_with_areas = true
 	query.collide_with_bodies = false
@@ -2157,10 +2604,10 @@ func _on_viewport_tapped(screen_pos: Vector2, is_double_tap: bool) -> void:
 		var collider: Object = hit.get("collider")
 		if collider != null and collider.has_meta("station_node"):
 			var st: Node3D = collider.get_meta("station_node")
-			select_station(str(st.station_id))
+			_on_station_icon_tapped(str(st.station_id), is_double_tap)
 			return
 
-	# 3. Tap floor to Walk (single) or Run (double)
+	# 3. Tap floor to Walk (single) or Run (double) -> immediately cancels any pending walk-to-station UI open!
 	if absf(ray_dir.z) > 0.0001 and active_survivor != null:
 		var t := (1.15 - ray_origin.z) / ray_dir.z
 		if t > 0.0:
@@ -2169,6 +2616,7 @@ func _on_viewport_tapped(screen_pos: Vector2, is_double_tap: bool) -> void:
 			var target: Dictionary = navigation.pick_destination(local_pt, selected_floor_filter)
 			if bool(target.get("valid", false)):
 				var dest_pos: Vector3 = target["pos"]
+				cancel_pending_station_walk(false)
 				active_survivor.command_move_to(str(target["region_id"]), dest_pos, is_double_tap)
 				_show_destination_ring(dest_pos)
 				selected_car_id = str(navigation.get_region(str(target["region_id"])).get("car_id", selected_car_id))
@@ -2216,17 +2664,40 @@ func _set_floor_filter(floor_idx: int) -> void:
 func _refresh_floor_filter_ui() -> void:
 	if floor_filter_bar == null:
 		return
-	floor_filter_bar.visible = (selected_car_id != "locomotive" and selected_car_id != "")
+	var show_fl := (selected_car_id != "locomotive" and selected_car_id != "")
+	floor_filter_bar.visible = show_fl
+	if floor_switcher_panel != null:
+		floor_switcher_panel.visible = true
+	if floor_switcher_title_lbl != null:
+		floor_switcher_title_lbl.text = tr("HUD_FLOOR_MAP_HDR")
+	if floor_switcher_toggle_btn != null:
+		var arrow := " ▴" if (train_minimap != null and train_minimap.is_expanded()) else " ▾"
+		floor_switcher_toggle_btn.text = tr("HUD_FLOOR_MAP_HDR") + arrow
+	if prev_cam_view_btn != null:
+		prev_cam_view_btn.text = tr("HUD_PREV_CAM_VIEW")
+	if prev_cam_view_btn != null:
+		prev_cam_view_btn.text = tr("HUD_PREV_CAM_VIEW")
 	for fidx in floor_filter_buttons.keys():
 		var b: Button = floor_filter_buttons[fidx]
-		var tk := str(b.get_meta("tr_key", "HUD_FLOOR_ALL_LONG"))
+		var tk := str(b.get_meta("tr_key", "HUD_FLOOR_ALL"))
 		b.text = tr(tk)
-		b.modulate = Color(1.0, 0.88, 0.56) if int(fidx) == selected_floor_filter else Color(0.78, 0.82, 0.86)
+		var is_act := (int(fidx) == selected_floor_filter)
+		UITheme.style_tactile_button(b, 12, false, is_act, 5, 9, 4)
+		b.modulate = Color.WHITE
 
 
 func _check_action_availability(action_name: String, station_id: String = "") -> Dictionary:
 	if inventory_system == null:
 		return {"available": true, "reason": ""}
+	var complex_actions := [
+		"Craft Mechanical Parts", "Fabricate Heavy Parts", "Maintain Tools",
+		"Repair Engine", "Service Engine", "Stabilize Grid", "Repair Furniture",
+		"Upgrade Furniture", "Receive Transmissions",
+	]
+	if active_survivor != null and active_survivor.has_method("can_perform_complex_tasks") and not bool(active_survivor.can_perform_complex_tasks()):
+		if complex_actions.has(action_name):
+			var is_vi_m := TranslationServer.get_locale().begins_with("vi")
+			return {"available": false, "reason": "Đang Điên loạn — Cần ngủ nghỉ!" if is_vi_m else "Madness breakdown — Must sleep!"}
 	match action_name:
 		"Cook Hot Meal":
 			if inventory_system.get_total_qty("raw_ingredients") < 1 or inventory_system.get_total_qty("clean_water_bottle") < 1:
@@ -2279,14 +2750,140 @@ func _tr_action(action_name: String) -> String:
 	return tr(str(ACTION_TR_KEYS.get(action_name, action_name)))
 
 
-func _on_station_icon_tapped(station_id: String) -> void:
-	if _is_active_survivor_away():
-		_show_notification(tr("HUD_SURVIVOR_AWAY"))
+func _try_open_dedicated_station_modal(station_id: String) -> bool:
+	match station_id:
+		"dd_resource_storage", "dd_personal_storage":
+			_close_station_card()
+			_open_inventory()
+			return true
+		"dd_kitchen":
+			_close_station_card()
+			_open_kitchen_panel()
+			return true
+		"dd_radio":
+			_close_station_card()
+			_open_radio_panel()
+			return true
+		"dd_workbench":
+			_close_station_card()
+			_open_workbench_panel()
+			return true
+		"dd_medical":
+			_close_station_card()
+			_open_medical_panel()
+			return true
+		"loco_driver_cabin", "loco_train_controls":
+			_close_station_card()
+			_open_locomotive_panel()
+			return true
+	if stations.has(station_id):
+		var st_n: Node3D = stations[station_id]
+		var built_iid := str(st_n.get_meta("built_item_id", ""))
+		var large_type := str(st_n.get_meta("large_station_type", ""))
+		if built_iid == "storage_shelf":
+			_close_station_card()
+			_open_inventory()
+			return true
+		elif built_iid == "cooking_stove" or large_type == "improved_stove":
+			_close_station_card()
+			_open_kitchen_panel()
+			return true
+		elif built_iid == "workbench" or large_type == "workbench_tier2":
+			_close_station_card()
+			_open_workbench_panel()
+			return true
+		elif built_iid == "medical_bed":
+			_close_station_card()
+			_open_medical_panel()
+			return true
+	return false
+
+
+func is_survivor_at_station(station_id: String, surv: CharacterBody3D = null) -> bool:
+	var s: CharacterBody3D = surv if surv != null else active_survivor
+	if s == null or not stations.has(station_id):
+		return false
+	var st: Node3D = stations[station_id]
+	if String(s.current_region_id) != String(st.region_id):
+		return false
+	var ap: Vector3 = st.approach_point
+	return absf(s.position.x - ap.x) <= STATION_INTERACT_ARRIVAL_DIST and absf(s.position.y - ap.y) <= 0.55
+
+
+func get_pending_walk_station_id() -> String:
+	return _pending_walk_station_id
+
+
+func cancel_pending_station_walk(stop_movement: bool = false) -> void:
+	if _pending_walk_station_id != "":
+		if station_markers.has(_pending_walk_station_id):
+			var old_btn: Node = station_markers[_pending_walk_station_id]
+			if is_instance_valid(old_btn) and old_btn.has_method("set_pending_walk_target"):
+				old_btn.set_pending_walk_target(false)
+		_pending_walk_station_id = ""
+		_pending_walk_expected_dest = Vector3.ZERO
+		_pending_walk_expected_region = ""
+		_pending_walk_survivor = null
+	if stop_movement and active_survivor != null:
+		active_survivor.cancel_current_action(false)
+
+
+func _set_pending_station_walk(station_id: String, run_mode: bool = false) -> void:
+	if active_survivor == null or not stations.has(station_id):
 		return
-	# Section 7 Direct Interaction Workflow:
-	# - If a station has ONE primary action and it is available, execute it DIRECTLY (automatic multi-floor routing!).
-	# - If it has multiple meaningful actions or the single action is disabled (needs explanation), open the context menu.
+	cancel_pending_station_walk(false)
+	_close_station_card()
+	var st: Node3D = stations[station_id]
+	var reg_id: String = str(st.region_id)
+	var ap: Vector3 = st.approach_point
+	_pending_walk_station_id = station_id
+	_pending_walk_expected_region = reg_id
+	_pending_walk_survivor = active_survivor
+	if station_markers.has(station_id):
+		var m_btn: Node = station_markers[station_id]
+		if is_instance_valid(m_btn) and m_btn.has_method("set_pending_walk_target"):
+			m_btn.set_pending_walk_target(true)
+	active_survivor.command_move_to(reg_id, ap, run_mode)
+	if active_survivor.nav_agent != null and not active_survivor._path.is_empty():
+		_pending_walk_expected_dest = active_survivor.nav_agent.target_position
+	else:
+		_pending_walk_expected_dest = ap
+	_show_destination_ring(ap)
+	selected_car_id = str(st.car_id)
+	_refresh_floor_filter_ui()
+
+
+func _update_pending_station_walk() -> void:
+	if _pending_walk_station_id == "":
+		return
+	if active_survivor == null or active_survivor != _pending_walk_survivor or _is_active_survivor_away() or not stations.has(_pending_walk_station_id) or _is_any_modal_open():
+		cancel_pending_station_walk(false)
+		return
+	# Detect external mid-walk redirection (e.g. command_move_to elsewhere)
+	if not active_survivor._path.is_empty():
+		if active_survivor.target_region_id != "" and active_survivor.target_region_id != _pending_walk_expected_region:
+			cancel_pending_station_walk(false)
+			return
+		if active_survivor.nav_agent != null and active_survivor.nav_agent.target_position.distance_to(_pending_walk_expected_dest) > 0.22:
+			cancel_pending_station_walk(false)
+			return
+	if is_survivor_at_station(_pending_walk_station_id, active_survivor) and active_survivor._path.is_empty():
+		var arrived_sid: String = _pending_walk_station_id
+		cancel_pending_station_walk(false)
+		active_survivor.cancel_current_action(false)
+		_execute_station_arrival_interaction(arrived_sid)
+		return
+	if active_survivor._path.is_empty() and not is_survivor_at_station(_pending_walk_station_id, active_survivor):
+		cancel_pending_station_walk(false)
+
+
+func _execute_station_arrival_interaction(station_id: String) -> void:
 	if not stations.has(station_id):
+		return
+	if station_id == "loco_electrical" and train_events != null and bool(train_events.fault_active):
+		_dispatch_station_action("loco_electrical", "Stabilize Grid")
+		return
+	if _try_open_dedicated_station_modal(station_id):
 		return
 	var st: Node3D = stations[station_id]
 	if st.actions.size() == 1:
@@ -2298,6 +2895,21 @@ func _on_station_icon_tapped(station_id: String) -> void:
 			_dispatch_station_action(station_id, act_name)
 			return
 	select_station(station_id)
+
+
+func _on_station_icon_tapped(station_id: String, run_mode: bool = false) -> void:
+	if _is_active_survivor_away():
+		_show_notification(tr("HUD_SURVIVOR_AWAY"))
+		return
+	if active_survivor == null or not stations.has(station_id):
+		return
+	# V0.8.8 Pillar 2: Strict Physical Walk-to-Interact!
+	# Do NOT open station UI modals remotely; walk survivor to the station's approach_point first.
+	if not is_survivor_at_station(station_id, active_survivor):
+		_set_pending_station_walk(station_id, run_mode)
+		return
+	cancel_pending_station_walk(false)
+	_execute_station_arrival_interaction(station_id)
 
 
 func select_station(station_id: String) -> void:
@@ -2415,8 +3027,8 @@ func _dispatch_station_action(station_id: String, action_name: String) -> void:
 			anim_name = "refuel"; duration = 3.2; cat = "mechanics"
 		"Use Medicine", "Enhanced Medical Treatment":
 			anim_name = "medical_treat"; duration = 3.8; cat = "medical"
-		"Collect Purified Water", "Harvest Vegetables":
-			anim_name = "storage_reach"; duration = 2.4; cat = "cooking"
+		"Collect Purified Water", "Harvest Vegetables", "Tend / Harvest Garden", "Filter Rainwater (No Fuel)", "Collect Rainwater Tank":
+			anim_name = "storage_reach"; duration = 2.2; cat = "cooking"
 		"Fabricate Heavy Parts", "Repair Furniture", "Dismantle Furniture", "Upgrade Furniture":
 			anim_name = "repair"; duration = 4.2; cat = "mechanics"
 		"Inspect Generator", "Toggle Generator ON/OFF":
@@ -2450,7 +3062,40 @@ func _on_sleep_time_tick(extra_hours: float) -> void:
 			day_night.current_hour -= 24.0
 			day_night.current_day = mini(day_night.current_day + 1, day_night.TARGET_SURVIVAL_DAYS)
 			day_night.day_changed.emit(day_night.current_day)
+		if train_stations_manager != null:
+			var rain_or_overcast: bool = (exterior_world == null or bool(exterior_world.rain_enabled) or str(exterior_world.weather_mode) in ["rain", "storm", "overcast", "fog"])
+			train_stations_manager.step_large_stations(extra_hours, rain_or_overcast)
+		if construction_manager != null:
+			var eff_m := float(utilities_manager.get_station_efficiency_mult()) if utilities_manager != null else 1.0
+			var bot_b := int(party_manager.get_botanist_planter_bonus()) if party_manager != null else 0
+			construction_manager.step_production(extra_hours, eff_m, bot_b)
 		_refresh_clock_ui()
+
+
+func sleep_half_day(surv: CharacterBody3D = null, hours_advance: float = 11.0) -> Dictionary:
+	var target_surv: CharacterBody3D = surv if surv != null else active_survivor
+	if target_surv == null or target_surv.is_dead:
+		return {"ok": false}
+	var hrs := clampf(hours_advance, 10.0, 12.0)
+	var day_before := int(day_night.current_day) if day_night != null else 1
+	var hour_before := float(day_night.current_hour) if day_night != null else 7.5
+	_on_sleep_time_tick(hrs)
+	var is_extra_bed: bool = (train_stations_manager != null and bool(train_stations_manager.is_station_built("bed_extra")))
+	var e_gain := 82.0 if is_extra_bed else 74.0
+	var m_gain := 18.0 if is_extra_bed else 14.0
+	var hp_heal := 26.0 if is_extra_bed else 20.0
+	var rec: Dictionary = target_surv.apply_bed_rest_recovery(e_gain, m_gain, hp_heal, true) if target_surv.has_method("apply_bed_rest_recovery") else {}
+	_refresh_survivor_card_ui()
+	_refresh_clock_ui()
+	return {
+		"ok": true,
+		"hours_slept": hrs,
+		"day_before": day_before,
+		"hour_before": hour_before,
+		"day_after": int(day_night.current_day) if day_night != null else day_before,
+		"hour_after": float(day_night.current_hour) if day_night != null else hour_before,
+		"recovery": rec,
+	}
 
 
 func _on_survivor_action_completed(act: Dictionary) -> void:
@@ -2470,9 +3115,14 @@ func _handle_member_action_completed(surv: CharacterBody3D, act: Dictionary) -> 
 
 	match action_name:
 		"Sleep (Restore Energy)":
-			var e_gain := 52.0 if station_lv >= 2 else 40.0
-			var m_gain := 12.0 if station_lv >= 2 else 8.0
-			surv.apply_stat_delta({"energy": e_gain, "morale": m_gain, "temp_boost": 0.45})
+			var is_extra_bed: bool = (sid == "large_bed_extra" or (train_stations_manager != null and bool(train_stations_manager.is_station_built("bed_extra"))))
+			var e_gain := 82.0 if (station_lv >= 2 or is_extra_bed) else 74.0
+			var m_gain := 18.0 if (station_lv >= 2 or is_extra_bed) else 14.0
+			var hp_heal := 26.0 if (station_lv >= 2 or is_extra_bed) else 20.0
+			if surv.has_method("apply_bed_rest_recovery"):
+				surv.apply_bed_rest_recovery(e_gain, m_gain, hp_heal, true)
+			else:
+				surv.apply_stat_delta({"energy": e_gain, "morale": m_gain, "temp_boost": 0.45})
 			journal_system.record_event(day, clk, tr("NOTIF_SLEPT") % str(prof.short_name))
 			_show_notification(tr("NOTIF_SLEPT") % str(prof.short_name))
 			if surv == active_survivor:
@@ -2571,7 +3221,10 @@ func _handle_member_action_completed(surv: CharacterBody3D, act: Dictionary) -> 
 		"Use Medicine":
 			if inventory_system.consume_any("field_medkit", 1):
 				var eff := float(prof.medicine_effectiveness_multiplier) + float(prof.medical_station_bonus) * 0.5
-				surv.apply_stat_delta({"health": 26.0 * eff, "infection": -30.0 * eff, "morale": 5.0})
+				if surv.has_method("apply_medical_item"):
+					surv.apply_medical_item("field_medkit", eff)
+				else:
+					surv.apply_stat_delta({"health": 60.0 * eff, "infection": -30.0 * eff, "morale": 5.0})
 				journal_system.record_event(day, clk, tr("NOTIF_MED_USED"))
 				_show_notification(tr("NOTIF_MED_USED"))
 				if surv == active_survivor:
@@ -2622,9 +3275,12 @@ func _handle_member_action_completed(surv: CharacterBody3D, act: Dictionary) -> 
 		"Inspect Power", "Inspect Electrical", "Stabilize Grid":
 			objective_tracker.complete_step("inspect_locomotive")
 			objective_tracker.complete_step("inspect_engine_fuel")
-			var egain := 22.0 if int(prof.skill_mechanics) >= 80 else 15.0
-			locomotive_system.stabilize_electrical(egain)
-			_show_notification(tr("NOTIF_ELEC_OK") % locomotive_system.electrical_health)
+			if train_events != null and bool(train_events.fault_active):
+				train_events.repair_electrical_fault(surv)
+			else:
+				var egain := 22.0 if int(prof.skill_mechanics) >= 80 else 15.0
+				locomotive_system.stabilize_electrical(egain)
+				_show_notification(tr("NOTIF_ELEC_OK") % locomotive_system.electrical_health)
 		"Start Train", "Start / Throttle +":
 			objective_tracker.complete_step("inspect_locomotive")
 			if not locomotive_system.has_active_route():
@@ -2660,6 +3316,37 @@ func _handle_member_action_completed(surv: CharacterBody3D, act: Dictionary) -> 
 					_show_notification(tr("NOTIF_BUILD_DONE") % [iname, cname])
 					if surv == active_survivor:
 						_fire_dialogue("action_success_repair", 2, 25.0)
+		"Build Large Station":
+			var st_type: String = str(act.get("large_station_type", _active_large_station_build_type))
+			_active_large_station_build_type = ""
+			if train_stations_manager != null and st_type != "":
+				var c_res: Dictionary = train_stations_manager.complete_station_build(st_type)
+				if bool(c_res.get("ok", false)):
+					var def_d: Dictionary = train_stations_manager.get_station_def(st_type)
+					var is_vi_l: bool = TranslationServer.get_locale().begins_with("vi")
+					var st_nm: String = str(def_d.get("name_vi" if is_vi_l else "name_en", st_type))
+					var car_nm: String = str(train_assembly.get_carriage_display_name(str(def_d.get("car_id", "living_double_decker"))))
+					if day_night != null:
+						day_night.current_hour += float(act.get("build_minutes", 45)) / 60.0
+						while day_night.current_hour >= 24.0:
+							day_night.current_hour -= 24.0
+							day_night.current_day = mini(day_night.current_day + 1, day_night.TARGET_SURVIVAL_DAYS)
+							day_night.day_changed.emit(day_night.current_day)
+					journal_system.record_event(day, clk, tr("NOTIF_BUILD_DONE") % [st_nm, car_nm])
+					_show_notification(tr("NOTIF_BUILD_DONE") % [st_nm, car_nm])
+					if utilities_manager != null:
+						utilities_manager.large_stove_heat_bonus_c = float(train_stations_manager.get_cabin_heat_bonus_c())
+		"Tend / Harvest Garden", "Filter Rainwater (No Fuel)", "Collect Rainwater Tank":
+			if train_stations_manager != null and stations.has(sid):
+				var l_type: String = str(stations[sid].get_meta("large_station_type", ""))
+				if l_type != "":
+					var u_res: Dictionary = train_stations_manager.execute_station_utility_action(l_type)
+					var is_vi_u: bool = TranslationServer.get_locale().begins_with("vi")
+					var u_msg: String = str(u_res.get("msg_vi" if is_vi_u else "msg_en", ""))
+					if u_msg != "":
+						_show_notification(u_msg)
+						if bool(u_res.get("ok", false)):
+							journal_system.record_event(day, clk, u_msg)
 		"Collect Purified Water", "Harvest Vegetables":
 			if construction_manager != null and sid.begins_with("built_"):
 				var uid := sid.substr(6)
@@ -2672,11 +3359,14 @@ func _handle_member_action_completed(surv: CharacterBody3D, act: Dictionary) -> 
 					journal_system.record_event(day, clk, tr("NOTIF_COLLECTED_PROD") % [iname, qty, inventory_system.get_train_qty(out_id)])
 		"Enhanced Medical Treatment":
 			if inventory_system.consume_any("field_medkit", 1):
-				var station_mult := (1.85 if station_lv >= 2 else 1.45) + float(prof.medical_station_bonus)
+				var station_mult := (1.35 if station_lv >= 2 else 1.15) + float(prof.medical_station_bonus)
 				if party_manager != null:
 					station_mult += float(party_manager.get_nurse_medical_bonus()) * 0.5
 				var eff := float(prof.medicine_effectiveness_multiplier) * station_mult
-				surv.apply_stat_delta({"health": 32.0 * eff, "infection": -45.0 * eff, "morale": 8.0})
+				if surv.has_method("apply_medical_item"):
+					surv.apply_medical_item("field_medkit", eff)
+				else:
+					surv.apply_stat_delta({"health": 60.0 * eff, "infection": -45.0 * eff, "morale": 8.0})
 				journal_system.record_event(day, clk, tr("NOTIF_MED_USED"))
 				_show_notification(tr("NOTIF_MED_USED"))
 				if surv == active_survivor:
@@ -2731,6 +3421,9 @@ func _on_survivor_action_cancelled(lbl: String) -> void:
 	if lbl == "Construct Furniture" and _active_build_uid != "" and construction_manager != null:
 		construction_manager.cancel_build(_active_build_uid)
 		_active_build_uid = ""
+	if _active_large_station_build_type != "" and train_stations_manager != null:
+		train_stations_manager.cancel_pending_station_build(_active_large_station_build_type, true)
+		_active_large_station_build_type = ""
 	_clear_all_station_progress_rings()
 	_show_notification(tr("NOTIF_CANCELLED") % _tr_action(lbl))
 	_refresh_survivor_action_ui()
@@ -2758,16 +3451,21 @@ func _on_inventory_item_used(item_id: String) -> void:
 		return
 	if ambient_audio != null and ambient_audio.has_method("play_ui_sfx"):
 		ambient_audio.play_ui_sfx("consume")
-	var deltas: Dictionary = {}
-	if def.has("satiety"): deltas["satiety"] = float(def["satiety"])
-	if def.has("hydration"): deltas["hydration"] = float(def["hydration"])
-	if def.has("morale"): deltas["morale"] = float(def["morale"])
-	if def.has("temp_boost"): deltas["temp_boost"] = float(def["temp_boost"])
-	if def.has("health"):
-		deltas["health"] = float(def["health"]) * float(active_survivor.profile.medicine_effectiveness_multiplier)
-	if def.has("infection"):
-		deltas["infection"] = float(def["infection"]) * float(active_survivor.profile.medicine_effectiveness_multiplier)
-	active_survivor.apply_stat_delta(deltas)
+	if str(def.get("category", "")) == "medicine" and active_survivor.has_method("apply_medical_item"):
+		var m_eff: float = float(active_survivor.profile.medicine_effectiveness_multiplier) if active_survivor.profile != null else 1.0
+		active_survivor.apply_medical_item(item_id, m_eff)
+	else:
+		var deltas: Dictionary = {}
+		if def.has("satiety"): deltas["satiety"] = float(def["satiety"])
+		if def.has("hydration"): deltas["hydration"] = float(def["hydration"])
+		if def.has("energy"): deltas["energy"] = float(def["energy"])
+		if def.has("morale"): deltas["morale"] = float(def["morale"])
+		if def.has("temp_boost"): deltas["temp_boost"] = float(def["temp_boost"])
+		if def.has("health"):
+			deltas["health"] = float(def["health"]) * float(active_survivor.profile.medicine_effectiveness_multiplier)
+		if def.has("infection"):
+			deltas["infection"] = float(def["infection"]) * float(active_survivor.profile.medicine_effectiveness_multiplier)
+		active_survivor.apply_stat_delta(deltas)
 	objective_tracker.complete_step("inspect_supplies")
 	objective_tracker.complete_step("check_food_water")
 	_refresh_survivor_card_ui()
@@ -2896,10 +3594,20 @@ func _on_new_day_started(new_day: int) -> void:
 func _check_contextual_stat_dialogue(delta: float) -> void:
 	if active_survivor == null:
 		return
+	if vignette_light_material != null and active_survivor.has_method("get_exhaustion_vignette_boost"):
+		var v_boost: float = float(active_survivor.get_exhaustion_vignette_boost())
+		vignette_light_material.set_shader_parameter("vignette_strength", clampf(0.44 + v_boost, 0.40, 0.84))
+		if v_boost > 0.10 and vignette_light_rect != null:
+			vignette_light_rect.visible = true
 	_low_stat_check_accum += delta
 	_idle_thought_accum += delta
 	if _low_stat_check_accum >= 4.5:
 		_low_stat_check_accum = 0.0
+		if "psych_state" in active_survivor and str(active_survivor.psych_state) == "madness":
+			var is_vi_h := TranslationServer.get_locale().begins_with("vi")
+			var w_line: String = active_survivor.get_random_hallucination_whisper(is_vi_h) if active_survivor.has_method("get_random_hallucination_whisper") else "...Ai đang gõ ngoài cửa sổ?..."
+			_on_dialogue_displayed({"text": w_line})
+			return
 		if active_survivor.hydration < 30.0:
 			_fire_dialogue("low_hydration", 3, 75.0)
 		elif active_survivor.satiety < 30.0:
@@ -3045,7 +3753,8 @@ func _collapse_manage_drawer() -> void:
 	if manage_drawer_box != null and manage_drawer_box.visible:
 		manage_drawer_box.visible = false
 		if manage_drawer_btn != null:
-			manage_drawer_btn.text = tr("HUD_MANAGE_BTN")
+			manage_drawer_btn.text = tr("HUD_QUICK_MANAGE")
+			UITheme.style_tactile_button(manage_drawer_btn, UITheme.FONT_SMALL, false, false, 6, 10, 5)
 		_last_marker_sel_sig = ""
 
 
@@ -3053,9 +3762,9 @@ func get_active_hud_exclusion_rects() -> Array[Rect2]:
 	# Responsive HUD safe-area rectangles excluding all visible active HUD panels (DX-02)
 	var rects: Array[Rect2] = []
 	var candidates: Array[Control] = [
-		top_left_paper_strip, manage_drawer_btn, objectives_btn,
+		top_left_paper_strip, hud_fuel_strip_panel, quick_city_map_btn, quick_build_station_btn, manage_drawer_btn, objectives_btn,
 		engine_idle_warn_btn, manage_drawer_box, objective_panel,
-		right_top_bar, train_minimap, floor_filter_bar, station_card,
+		right_top_bar_panel, right_top_bar, train_minimap, floor_switcher_panel, floor_filter_bar, station_card,
 		ctx_action_panel, dialogue_panel, survivor_roster_box,
 	]
 	if v060 != null:
@@ -3238,10 +3947,18 @@ func _update_projected_markers() -> void:
 # =============================================================================
 
 func _refresh_all_localized_ui() -> void:
+	if quick_city_map_btn:
+		quick_city_map_btn.text = tr("HUD_QUICK_CITY_MAP")
+	if quick_build_station_btn:
+		quick_build_station_btn.text = "Xây trạm" if TranslationServer.get_locale().begins_with("vi") else "Build Station"
+	if train_stations_manager != null:
+		train_stations_manager.refresh_localized_labels()
+	if station_build_panel != null and station_build_panel.visible:
+		station_build_panel.refresh_ui()
 	if manage_drawer_btn:
-		manage_drawer_btn.text = tr("HUD_MANAGE_OPEN") if (manage_drawer_box != null and manage_drawer_box.visible) else tr("HUD_MANAGE_BTN")
-	if cam_focus_btn: cam_focus_btn.text = tr("HUD_CAM_FOCUS")
-	if cam_train_btn: cam_train_btn.text = tr("HUD_CAM_OVERVIEW")
+		manage_drawer_btn.text = tr("HUD_QUICK_MANAGE")
+	if cam_focus_btn: cam_focus_btn.text = tr("HUD_STRIP_CHARACTER")
+	if cam_train_btn: cam_train_btn.text = tr("HUD_STRIP_OVERVIEW")
 	if cam_reset_btn: cam_reset_btn.text = tr("HUD_CAM_RESET")
 	if ctx_action_cancel_btn: ctx_action_cancel_btn.text = tr("HUD_CTX_CANCEL")
 	if supplies_btn: supplies_btn.text = tr("HUD_OUR_SUPPLIES")
@@ -3251,10 +3968,10 @@ func _refresh_all_localized_ui() -> void:
 	if station_btn: station_btn.text = tr("HUD_STATION")
 	if expedition_btn: expedition_btn.text = tr("HUD_EXPEDITION")
 	if settlement_btn: settlement_btn.text = tr("HUD_SETTLEMENT")
-	if objectives_btn: objectives_btn.text = tr("HUD_OBJ_BTN")
+	if objectives_btn: objectives_btn.text = tr("HUD_QUICK_OBJECTIVES")
 	if end_day_btn: end_day_btn.text = tr("HUD_END_DAY")
-	if settings_btn: settings_btn.text = tr("HUD_SETTINGS")
-	if menu_btn: menu_btn.text = tr("HUD_MENU")
+	if settings_btn: settings_btn.text = tr("HUD_STRIP_SETTINGS")
+	if menu_btn: menu_btn.text = tr("HUD_STRIP_MENU")
 	if inv_btn: inv_btn.text = tr("HUD_INVENTORY")
 	if journal_btn: journal_btn.text = tr("HUD_JOURNAL")
 	if cam_btn: cam_btn.text = tr("HUD_CAMERA")
@@ -3290,6 +4007,36 @@ func _refresh_survivor_card_ui() -> void:
 	surv_cond_lbl.text = "%s • %s" % [str(active_survivor.get_physical_condition()), str(active_survivor.get_mental_condition())]
 	if ResourceLoader.exists(str(p.portrait_path)):
 		surv_portrait_btn.texture_normal = load(str(p.portrait_path)) as Texture2D
+
+	var hp_val := clampf(float(active_survivor.health), 0.0, 100.0)
+	var en_val := clampf(float(active_survivor.energy), 0.0, 100.0)
+	if surv_hp_bar != null:
+		surv_hp_bar.value = hp_val
+	if surv_hp_pct_lbl != null:
+		surv_hp_pct_lbl.text = "%.0f%%" % hp_val
+	if surv_stamina_bar != null:
+		surv_stamina_bar.value = en_val
+	if surv_stamina_pct_lbl != null:
+		surv_stamina_pct_lbl.text = "%.0f%%" % en_val
+	if surv_hunger_lbl != null:
+		surv_hunger_lbl.text = "%s %.0f%%" % [tr("DOSSIER_STAT_HUNGER"), clampf(float(active_survivor.satiety), 0.0, 100.0)]
+	if surv_thirst_lbl != null:
+		surv_thirst_lbl.text = "%s %.0f%%" % [tr("DOSSIER_STAT_THIRST"), clampf(float(active_survivor.hydration), 0.0, 100.0)]
+	if surv_morale_lbl != null:
+		surv_morale_lbl.text = "%s %.0f%%" % [tr("DOSSIER_STAT_MORALE"), clampf(float(active_survivor.morale), 0.0, 100.0)]
+	if surv_wound_badge_panel != null and surv_wound_badge_lbl != null:
+		var wb_txt: String = active_survivor.get_wound_badge_text() if active_survivor.has_method("get_wound_badge_text") else ""
+		surv_wound_badge_panel.visible = (wb_txt != "")
+		if wb_txt != "":
+			surv_wound_badge_lbl.text = wb_txt
+	if surv_status_dot_style != null:
+		if _is_active_survivor_away():
+			surv_status_dot_style.bg_color = UITheme.COLOR_AMBER
+		elif hp_val < 35.0:
+			surv_status_dot_style.bg_color = UITheme.COLOR_CRIMSON
+		else:
+			surv_status_dot_style.bg_color = UITheme.COLOR_SAFE_GREEN
+
 	_refresh_survivor_action_ui()
 
 
@@ -3382,12 +4129,19 @@ func _refresh_clock_ui() -> void:
 			state_txt = "%s • %s" % [tr("HUD_TRAIN_STOPPED"), tr("HUD_ENGINE_OFF")]
 
 		var loc_txt := ""
-		if locomotive_system != null and locomotive_system.has_active_route() and railway_network != null:
+		var cleared_txt := ""
+		if locomotive_system != null and locomotive_system.has_active_route() and railway_network != null and not bool(locomotive_system.is_stationary()):
 			loc_txt = "→ %s (%.1fkm)" % [railway_network.get_location_name(locomotive_system.selected_destination_id), locomotive_system.get_remaining_route_km()]
 		elif railway_network != null:
-			loc_txt = railway_network.get_location_name(railway_network.current_location_id)
+			var cid_cur := str(railway_network.current_location_id)
+			loc_txt = city_manager.get_city_name(cid_cur, railway_network) if city_manager != null else railway_network.get_location_name(cid_cur)
+			if city_manager != null:
+				var c_counts: Dictionary = city_manager.get_districts_cleared_counts(cid_cur)
+				cleared_txt = tr("HUD_CITY_CLEARED_SHORT_FMT") % [int(c_counts["cleared"]), int(c_counts["total"])]
+		if header_city_summary_label != null:
+			header_city_summary_label.text = ("%s • %s" % [loc_txt, cleared_txt]) if cleared_txt != "" else loc_txt
 		var pause_prefix := ("[%s] " % tr("HUD_TIME_PAUSED")) if bool(day_night.paused) else ""
-		weather_temp_label.text = "%s%s • %s • %s • %s" % [pause_prefix, phase_tr, rain_txt, state_txt, loc_txt]
+		weather_temp_label.text = "%s%s • %s • %s" % [pause_prefix, phase_tr, rain_txt, state_txt]
 
 	# Section 11: Contextual Engine Idling Warning chip
 	if engine_idle_warn_btn != null and locomotive_system != null:
@@ -3395,6 +4149,77 @@ func _refresh_clock_ui() -> void:
 		engine_idle_warn_btn.visible = idling
 		if idling:
 			engine_idle_warn_btn.text = tr("HUD_IDLE_WARNING")
+
+	_refresh_hud_fuel_route_bar()
+
+
+func get_hud_fuel_route_status() -> Dictionary:
+	var cur_f: float = float(locomotive_system.fuel_liters) if locomotive_system != null else 0.0
+	var max_f: float = maxf(1.0, float(locomotive_system.fuel_capacity)) if locomotive_system != null else 400.0
+	var mech_sk: int = int(active_survivor.profile.skill_mechanics) if (active_survivor != null and active_survivor.profile != null) else 50
+	var next_city_id: String = ""
+	var req_f: float = 15.0
+	var fuel_ok: bool = (cur_f >= req_f)
+
+	if locomotive_system != null and bool(locomotive_system.has_active_route()):
+		next_city_id = str(locomotive_system.selected_destination_id)
+		var rem_km: float = float(locomotive_system.get_remaining_route_km())
+		req_f = JourneyBalanceScript.estimate_fuel_for_distance(rem_km, str(locomotive_system.speed_tier), maxf(float(locomotive_system.engine_condition), 40.0), mech_sk)
+		fuel_ok = (cur_f + 0.05 >= req_f) and cur_f > 0.5
+	elif city_manager != null and railway_network != null:
+		var cur_cid: String = str(railway_network.current_location_id)
+		# Prefer forward unvisited neighbor so HUD always shows next city requirement clearly
+		var best_unvisited_km: float = 1e9
+		var pick_unvisited: String = ""
+		for adj in railway_network.adjacency.get(cur_cid, []):
+			var tid: String = str(adj.get("to", ""))
+			if tid != "" and not bool(railway_network.is_visited(tid)):
+				var dkm: float = float(adj.get("distance_km", 20.0))
+				if dkm < best_unvisited_km:
+					best_unvisited_km = dkm
+					pick_unvisited = tid
+		if pick_unvisited != "":
+			var gate_u: Dictionary = city_manager.evaluate_departure_gate(cur_cid, pick_unvisited, railway_network, locomotive_system, inventory_system, scavenging_manager, mech_sk)
+			next_city_id = pick_unvisited
+			req_f = float(gate_u.get("required_fuel_l", 15.0))
+			fuel_ok = bool(gate_u.get("fuel_ok", cur_f >= req_f))
+		else:
+			var ready_d: Dictionary = city_manager.get_hud_departure_readiness(cur_cid, railway_network, locomotive_system, inventory_system, scavenging_manager, mech_sk)
+			next_city_id = str(ready_d.get("target_city_id", ""))
+			req_f = float(ready_d.get("required_fuel_l", 15.0))
+			fuel_ok = bool(ready_d.get("fuel_ok", cur_f >= req_f))
+
+	var next_city_name: String = ""
+	if next_city_id != "" and railway_network != null:
+		next_city_name = city_manager.get_city_name(next_city_id, railway_network) if city_manager != null else railway_network.get_location_name(next_city_id)
+	return {
+		"current_fuel_l": cur_f,
+		"max_fuel_l": max_f,
+		"next_city_id": next_city_id,
+		"next_city_name": next_city_name,
+		"required_fuel_l": req_f,
+		"fuel_ok": fuel_ok,
+	}
+
+
+func _refresh_hud_fuel_route_bar() -> void:
+	if hud_fuel_bar == null or hud_fuel_label == null:
+		return
+	var st: Dictionary = get_hud_fuel_route_status()
+	var cur_f: float = float(st["current_fuel_l"])
+	var max_f: float = float(st["max_fuel_l"])
+	var req_f: float = float(st["required_fuel_l"])
+	var next_nm: String = str(st["next_city_name"])
+	var ok: bool = bool(st["fuel_ok"])
+	var vi: bool = TranslationServer.get_locale().begins_with("vi")
+
+	hud_fuel_bar.max_value = max_f
+	hud_fuel_bar.value = clampf(cur_f, 0.0, max_f)
+	var mark: String = "✓" if ok else ("⚠ Thiếu dầu" if vi else "⚠ Low fuel")
+	if next_nm != "":
+		hud_fuel_label.text = ("Dầu Diesel: %.0f / %.0fL • Tới %s: cần %.0fL (%s)" % [cur_f, max_f, next_nm, req_f, mark]) if vi else ("Diesel Fuel: %.0f / %.0fL • To %s: need %.0fL (%s)" % [cur_f, max_f, next_nm, req_f, mark])
+	else:
+		hud_fuel_label.text = ("Dầu Diesel: %.0f / %.0fL (%s)" % [cur_f, max_f, mark]) if vi else ("Diesel Fuel: %.0f / %.0fL (%s)" % [cur_f, max_f, mark])
 
 
 func _format_station_description(st: Node3D) -> String:
@@ -3446,13 +4271,19 @@ func _set_time_speed(key: String, spd: float) -> void:
 func _highlight_speed_button(active_key: String) -> void:
 	for k in speed_buttons.keys():
 		var b: Button = speed_buttons[k]
-		b.modulate = Color(1.0, 0.84, 0.58) if k == active_key else Color(0.86, 0.88, 0.90)
+		var is_act := (str(k) == active_key)
+		UITheme.style_tactile_button(b, UITheme.FONT_SMALL, false, is_act, 5, 8, 4)
+		b.modulate = Color.WHITE
 
 
 func _is_any_modal_open() -> bool:
 	return (
 		(settings_menu != null and settings_menu.visible)
 		or (inventory_panel != null and inventory_panel.visible)
+		or (kitchen_panel != null and kitchen_panel.visible)
+		or (radio_panel != null and radio_panel.visible)
+		or (workbench_panel != null and workbench_panel.visible)
+		or (medical_panel != null and medical_panel.visible)
 		or (journal_panel != null and journal_panel.visible)
 		or (night_prep_panel != null and night_prep_panel.visible)
 		or (morning_report_panel != null and morning_report_panel.visible)
@@ -3462,6 +4293,7 @@ func _is_any_modal_open() -> bool:
 		or (scavenging_panel != null and scavenging_panel.visible)
 		or (radio_event_panel != null and radio_event_panel.visible)
 		or (settlement_panel != null and settlement_panel.visible)
+		or (station_build_panel != null and station_build_panel.visible)
 		or (construction_panel != null and construction_panel.visible and not construction_panel.is_in_placement_mode())
 		or (qa_debug_panel != null and qa_debug_panel.visible)
 		or (v060 != null and v060.is_any_v060_modal_open())
@@ -3481,6 +4313,89 @@ func _open_inventory() -> void:
 			objective_tracker.complete_step("review_supplies")
 	if camera_rig != null: camera_rig.input_enabled = false
 	inventory_panel.open_inventory(inventory_system, active_survivor.profile)
+
+
+func _open_kitchen_panel() -> void:
+	if active_survivor == null or kitchen_panel == null: return
+	if objective_tracker != null:
+		objective_tracker.complete_step("inspect_supplies")
+	if camera_rig != null: camera_rig.input_enabled = false
+	kitchen_panel.open_kitchen(inventory_system, active_survivor, day_night, journal_system, ambient_audio, train_stations_manager)
+
+
+func _open_radio_panel() -> void:
+	if radio_panel == null: return
+	if camera_rig != null: camera_rig.input_enabled = false
+	radio_panel.open_radio(self, day_night, railway_network, city_manager, party_manager, journal_system, objective_tracker, ambient_audio)
+
+
+func _open_workbench_panel() -> void:
+	if workbench_panel == null: return
+	if camera_rig != null: camera_rig.input_enabled = false
+	workbench_panel.open_workbench(inventory_system, active_survivor, locomotive_system, v060, day_night, journal_system, ambient_audio, train_stations_manager)
+
+
+func _open_station_build_panel(initial_tab: String = "large_stations") -> void:
+	if station_build_panel == null:
+		return
+	_close_station_card()
+	if camera_rig != null:
+		camera_rig.input_enabled = false
+	station_build_panel.open_panel(train_stations_manager, inventory_system, locomotive_system, threat_manager, active_survivor, day_night, journal_system, ambient_audio, initial_tab)
+
+
+func _on_large_station_build_requested(station_type: String) -> void:
+	if train_stations_manager == null or active_survivor == null:
+		return
+	if _is_active_survivor_away():
+		_show_notification(tr("HUD_SURVIVOR_AWAY"))
+		return
+	var start_res: Dictionary = train_stations_manager.start_physical_station_build(station_type)
+	if not bool(start_res.get("ok", false)):
+		var is_vi_err: bool = TranslationServer.get_locale().begins_with("vi")
+		_show_notification(str(start_res.get("reason_vi" if is_vi_err else "reason_en", "")))
+		if station_build_panel != null and station_build_panel.visible:
+			station_build_panel.refresh_ui()
+		return
+	if station_build_panel != null:
+		station_build_panel.close_panel()
+	cancel_pending_station_walk(false)
+	_active_large_station_build_type = station_type
+	var slot: Dictionary = start_res["slot"]
+	var ap: Vector3 = slot["approach_point"]
+	var reg_id: String = str(slot["region_id"])
+	var def_d: Dictionary = train_stations_manager.get_station_def(station_type)
+	var is_vi_b: bool = TranslationServer.get_locale().begins_with("vi")
+	var st_nm: String = str(def_d.get("name_vi" if is_vi_b else "name_en", station_type))
+	selected_car_id = str(slot["car_id"])
+	_refresh_floor_filter_ui()
+	if camera_rig != null:
+		camera_rig.focus_world_position(ap, false)
+	active_survivor.queue_station_action({
+		"station_id": str(def_d.get("station_id", "")),
+		"large_station_type": station_type,
+		"build_minutes": int(start_res.get("minutes", 45)),
+		"label": "Build Large Station",
+		"display_label": ("Lắp đặt %s" if is_vi_b else "Installing %s") % st_nm,
+		"anim": "repair",
+		"duration": float(start_res.get("duration_sec", 3.0)),
+		"category": "mechanics",
+		"region_id": reg_id,
+		"stand_pos": ap,
+		"anchors": {
+			"ApproachPoint": ap,
+			"ActionPoint": ap - Vector3(0.0, 0.0, 0.12),
+			"ExitPoint": ap,
+			"FacingDirection": PI * 0.94,
+		},
+	}, false, true)
+	_show_destination_ring(ap)
+
+
+func _open_medical_panel() -> void:
+	if medical_panel == null: return
+	if camera_rig != null: camera_rig.input_enabled = false
+	medical_panel.open_medical(inventory_system, party_manager, active_survivor, day_night, journal_system, ambient_audio)
 
 
 func _open_journal() -> void:
@@ -3512,6 +4427,7 @@ func _save_current_session() -> void:
 		"night_cycle": night_cycle_manager.export_save_data() if night_cycle_manager != null else {},
 		"custom_carriage_names": train_assembly.export_custom_names() if train_assembly != null else {},
 		"construction": construction_manager.export_save_data() if construction_manager != null else {},
+		"large_train_stations": train_stations_manager.export_save_data() if train_stations_manager != null else {},
 		"camera_state": camera_rig.export_camera_state() if camera_rig != null else {},
 		"environment_state": exterior_world.export_travel_state() if (exterior_world != null and exterior_world.has_method("export_travel_state")) else {},
 	}
@@ -3589,7 +4505,7 @@ func _open_locomotive_panel() -> void:
 	_close_station_card()
 	if camera_rig != null: camera_rig.input_enabled = false
 	var away: bool = _is_active_survivor_away()
-	locomotive_panel.open_panel(locomotive_system, railway_network, inventory_system, active_survivor, away, day_night, utilities_manager, threat_manager)
+	locomotive_panel.open_panel(locomotive_system, railway_network, inventory_system, active_survivor, away, day_night, utilities_manager, threat_manager, city_manager, ambient_audio)
 	if ambient_audio != null and ambient_audio.has_method("play_ui_sfx"):
 		ambient_audio.play_ui_sfx("open")
 
@@ -3710,11 +4626,23 @@ func _on_loco_panel_action(action_id: String, payload: Dictionary) -> void:
 		"inspect_engine":
 			_dispatch_station_action("loco_diesel_engine", "Inspect Engine")
 		"repair_engine":
-			_dispatch_station_action("loco_diesel_engine", "Repair Engine")
+			if bool(payload.get("immediate", false)) and inventory_system != null:
+				if inventory_system.consume_any("mechanical_parts", 1):
+					var base_g: float = float(_journey_balance.base_engine_repair_gain) if _journey_balance != null else 18.0
+					var mult: float = float(_journey_balance.tomasz_repair_efficiency_mult) if (_journey_balance != null and active_survivor.profile != null and int(active_survivor.profile.skill_mechanics) >= 80) else 1.0
+					locomotive_system.repair_engine(base_g * mult)
+					_show_notification(tr("NOTIF_ENGINE_FIXED") % locomotive_system.engine_condition)
+			else:
+				_dispatch_station_action("loco_diesel_engine", "Repair Engine")
 		"inspect_electrical":
 			_dispatch_station_action("loco_electrical", "Stabilize Grid")
 		"refuel":
-			_dispatch_station_action("loco_fuel_monitor", "Refuel (+50L)")
+			if bool(payload.get("immediate", false)) and inventory_system != null:
+				if inventory_system.consume_any("diesel_jerrycan", 1):
+					locomotive_system.refuel(50.0)
+					_show_notification(tr("NOTIF_REFUELED"))
+			else:
+				_dispatch_station_action("loco_fuel_monitor", "Refuel (+50L)")
 	_refresh_clock_ui()
 	_refresh_contextual_journey_hud()
 	_save_current_session()
@@ -3759,6 +4687,7 @@ func _on_loco_arrived(dest_id: String, dist_km: float) -> void:
 	if dest_id == "evacuation_center" and settlement_manager != null:
 		settlement_manager.suitable_site_found = true
 	if trading_manager != null:
+		trading_manager.notify_city_arrival(dest_id, d)
 		trading_manager.ensure_station_trader(dest_id, d, railway_network, false)
 	var loc: Dictionary = railway_network.get_location(dest_id)
 	if exterior_world != null:
@@ -3988,6 +4917,10 @@ func _on_expedition_completed(report: Dictionary) -> void:
 	_refresh_survivor_card_ui()
 	_refresh_survivor_action_ui(true)
 	_refresh_contextual_journey_hud()
+	if bool(report.get("playable_2_5d", false)):
+		trigger_post_scavenge_morning_transition(report)
+		_save_current_session()
+		return
 	_save_current_session()
 	if str(report.get("mode", "")) == "tactical" and scavenging_expedition_panel != null:
 		if camera_rig != null: camera_rig.input_enabled = false
@@ -3995,6 +4928,222 @@ func _on_expedition_completed(report: Dictionary) -> void:
 	elif scavenging_panel != null:
 		if camera_rig != null: camera_rig.input_enabled = false
 		scavenging_panel.show_report(report, railway_network)
+
+
+func trigger_post_scavenge_morning_transition(scavenge_report: Dictionary = {}, forced_event_type: String = "") -> Dictionary:
+	if day_night == null:
+		return {}
+	var prev_day := int(day_night.current_day)
+	var prev_h := float(day_night.current_hour)
+	var max_cap := 9999 if bool(day_night.endless_mode) else int(day_night.TARGET_SURVIVAL_DAYS)
+	var new_day := mini(prev_day + 1, max_cap)
+	var overnight_h := clampf((24.0 - prev_h) + 6.5, 4.0, 16.0)
+
+	day_night.set_time_state(new_day, 6.5)
+	day_night.day_changed.emit(new_day)
+	if exterior_world != null:
+		exterior_world.apply_day_night_lighting(day_night.get_lighting_state())
+
+	# 1. Step Overnight Onboard Production (Rainwater Collector & Vegetable Garden)
+	var rain_before := int(inventory_system.get_train_qty("rainwater_canister")) if inventory_system != null else 0
+	var garden_ready := 0
+	if train_stations_manager != null:
+		var rain_or_overcast: bool = (exterior_world == null or bool(exterior_world.rain_enabled) or str(exterior_world.weather_mode) in ["rain", "storm", "overcast", "fog"])
+		train_stations_manager.step_large_stations(overnight_h, rain_or_overcast)
+		if "garden_ready_food" in train_stations_manager:
+			garden_ready = int(train_stations_manager.garden_ready_food)
+	if construction_manager != null:
+		var eff_m := float(utilities_manager.get_station_efficiency_mult()) if utilities_manager != null else 1.0
+		var bot_b := int(party_manager.get_botanist_planter_bonus()) if party_manager != null else 0
+		construction_manager.step_production(overnight_h, eff_m, bot_b)
+	var rain_collected := maxi(0, (int(inventory_system.get_train_qty("rainwater_canister")) if inventory_system != null else 0) - rain_before)
+
+	# 2. Overnight Electrical Fault Check
+	if train_events != null and not bool(train_events.fault_active):
+		var ov := bool(utilities_manager.is_overloaded) if utilities_manager != null else false
+		var e_hp := float(locomotive_system.electrical_health) if locomotive_system != null else 90.0
+		if (ov or e_hp < 48.0) and scavenging_manager != null and scavenging_manager.rng.randf() < 0.28:
+			train_events.trigger_electrical_fault()
+
+	# 3. Check Odd-Day Trader Marek Schedule for New Day
+	var cur_city := str(railway_network.current_location_id) if railway_network != null else "starting_siding"
+	var city_name := str(city_manager.get_city_name(cur_city, railway_network)) if city_manager != null else cur_city
+	var trader_arrived_today := false
+	var next_trader_day := new_day + 2
+	if trading_manager != null:
+		trader_arrived_today = bool(trading_manager.has_trader_at(cur_city, new_day, railway_network))
+		next_trader_day = int(trading_manager.get_next_expected_trader_day(new_day if trader_arrived_today else (new_day + 1)))
+
+	# 4. Roll Overnight Security Event (calm | zombies | bandits)
+	var rng: RandomNumberGenerator = scavenging_manager.rng if (scavenging_manager != null and scavenging_manager.rng != null) else RandomNumberGenerator.new()
+	var threat_v := float(threat_manager.threat_value) if threat_manager != null else 20.0
+	var doors_reinforced := bool(train_raid_system.has_reinforced_carriage_doors()) if train_raid_system != null else false
+
+	var ev_type := forced_event_type
+	if ev_type == "":
+		var roll := rng.randf()
+		var incident_prob := clampf(0.18 + (threat_v / 100.0) * 0.42, 0.18, 0.65)
+		if roll < incident_prob * 0.58:
+			ev_type = "zombies"
+		elif roll < incident_prob:
+			ev_type = "bandits"
+		else:
+			ev_type = "calm"
+
+	var event_cards: Array[Dictionary] = []
+	if ev_type == "bandits":
+		if doors_reinforced:
+			event_cards.append({
+				"highlight": true,
+				"text_vi": "🛡 Đêm qua kẻ cướp áp sát định cậy toa kho, nhưng cửa chớp gia cố thép đã chặn đứng và buộc chúng rút lui.",
+				"text_en": "🛡 Raiders attempted to pry into the storage car overnight, but the reinforced steel shutters held firm.",
+			})
+		else:
+			var stolen_parts_vi: Array[String] = []
+			var stolen_parts_en: Array[String] = []
+			if inventory_system != null:
+				if int(inventory_system.get_train_qty("canned_ration")) > 1:
+					var t1 := mini(2, int(inventory_system.get_train_qty("canned_ration")) - 1)
+					inventory_system.remove_train_item("canned_ration", t1)
+					stolen_parts_vi.append("%d Đồ hộp dự trữ" % t1)
+					stolen_parts_en.append("%d Canned Ration" % t1)
+				if int(inventory_system.get_train_qty("clean_water_bottle")) > 1:
+					inventory_system.remove_train_item("clean_water_bottle", 1)
+					stolen_parts_vi.append("1 Nước sạch")
+					stolen_parts_en.append("1 Clean Water")
+			if not stolen_parts_vi.is_empty():
+				event_cards.append({
+					"highlight": true,
+					"text_vi": "⚠ Đêm qua kẻ cướp đã đột nhập vào toa kho — mất %s." % ", ".join(stolen_parts_vi),
+					"text_en": "⚠ Raiders broke into the storage car overnight — lost %s." % ", ".join(stolen_parts_en),
+				})
+			else:
+				event_cards.append({
+					"highlight": true,
+					"text_vi": "⚠ Đêm qua kẻ cướp mò vào lục khoang ngoài nhưng không vơ vét được gì đáng kể rồi bỏ đi.",
+					"text_en": "⚠ Raiders rummaged the outer bay overnight but left empty-handed.",
+				})
+	elif ev_type == "zombies":
+		if doors_reinforced:
+			event_cards.append({
+				"highlight": true,
+				"text_vi": "🛡 Xác sống mò vào quanh tàu lúc nửa đêm nhưng cửa gia cố đã chặn lại và chúng bỏ đi.",
+				"text_en": "🛡 Infected prowled around the train at midnight, but reinforced carriage doors blocked them until they wandered off.",
+			})
+		else:
+			if threat_manager != null:
+				threat_manager.add_threat(5.0)
+			event_cards.append({
+				"highlight": true,
+				"text_vi": "⚠ Một con xác sống lọt vào khoang ngoài rồi bỏ đi sau khi làm hỏng 1 phần chốt cửa (+5% Đe dọa).",
+				"text_en": "⚠ A lone infected slipped into the outer vestibule and damaged a door latch before leaving (+5% Threat).",
+			})
+	else:
+		event_cards.append({
+			"highlight": false,
+			"text_vi": "✓ Đêm qua đoàn tàu yên tĩnh, không có sự cố xâm nhập.",
+			"text_en": "✓ The train remained quiet overnight with no security incidents.",
+		})
+
+	# Scavenging extraction loot card
+	var rec_items: Dictionary = scavenge_report.get("recovered_items", {})
+	var loot_tot := 0
+	for k in rec_items.keys():
+		loot_tot += int(rec_items[k])
+	if not scavenge_report.is_empty():
+		var snames: Array = scavenge_report.get("survivor_names", [])
+		var s_lead := ", ".join(snames) if not snames.is_empty() else (str(active_survivor.profile.short_name) if (active_survivor != null and active_survivor.profile != null) else "Survivor")
+		event_cards.append({
+			"highlight": loot_tot > 0,
+			"text_vi": "🎒 %s đã rút về tàu trước bình minh, cất an toàn %d vật phẩm vào Kho tàu." % [s_lead, loot_tot],
+			"text_en": "🎒 %s extracted before dawn, depositing %d scavenged items into Train Storage." % [s_lead, loot_tot],
+		})
+
+	# Trader Marek Odd-Day Arrival Card
+	if trader_arrived_today:
+		event_cards.append({
+			"highlight": true,
+			"text_vi": "⚖ Thương nhân Marek đã ghé ga %s sáng nay (Ngày lẻ %02d) — mở Bản đồ khu phố để trao đổi hàng!" % [city_name, new_day],
+			"text_en": "⚖ Trader Marek arrived at %s this morning (Odd Day %02d) — open City Map to barter!" % [city_name, new_day],
+		})
+	else:
+		event_cards.append({
+			"highlight": false,
+			"text_vi": "• Lịch thương nhân: Marek chưa tới hôm nay (Dự kiến Ngày lẻ kế tiếp: Ngày %02d)." % next_trader_day,
+			"text_en": "• Trader Schedule: Marek is away today (Next expected odd-day stop: Day %02d)." % next_trader_day,
+		})
+
+	# 5. Crew Status Snapshots
+	var crew_snaps: Array[Dictionary] = []
+	var living_list: Array = party_manager.get_living_survivors() if party_manager != null else ([active_survivor] if active_survivor != null else [])
+	for member in living_list:
+		if member == null or member.profile == null:
+			continue
+		if member.has_method("update_psych_state"):
+			member.update_psych_state()
+		crew_snaps.append({
+			"id": str(member.profile.id),
+			"name": str(member.profile.display_name),
+			"portrait_path": str(member.profile.portrait_path),
+			"health": float(member.health),
+			"energy": float(member.energy),
+			"satiety": float(member.satiety),
+			"hydration": float(member.hydration),
+			"morale": float(member.morale),
+			"infection": float(member.infection),
+			"wound_state": str(member.wound_state) if "wound_state" in member else "none",
+			"psych_state": str(member.psych_state) if "psych_state" in member else "normal",
+		})
+
+	# 6. Overnight Production & Systems Summary
+	var sys_lines: Array[Dictionary] = []
+	if rain_collected > 0:
+		sys_lines.append({
+			"highlight": true,
+			"text_vi": "💧 Bộ hứng nước mưa thu được +%d Nước mưa chưa đun qua đêm." % rain_collected,
+			"text_en": "💧 Rainwater Collector gathered +%d Unboiled Rainwater overnight." % rain_collected,
+		})
+	if garden_ready > 0:
+		sys_lines.append({
+			"highlight": true,
+			"text_vi": "🌱 Thảm trồng rau Toa 2 đã lớn — sẵn sàng thu hoạch +%d Nguyên liệu tươi!" % garden_ready,
+			"text_en": "🌱 Carriage 2 Vegetable Garden is ready to harvest (+%d Raw Provisions)!" % garden_ready,
+		})
+	if train_events != null and bool(train_events.fault_active):
+		sys_lines.append({
+			"highlight": true,
+			"text_vi": "⚡ CẢNH BÁO: Tủ điện đầu máy đang gặp Sự cố điện — cần kiểm tra & sửa ngay!",
+			"text_en": "⚡ WARNING: Onboard Electrical Fault active — inspect & repair the breaker box!",
+		})
+	else:
+		sys_lines.append({
+			"highlight": false,
+			"text_vi": "✓ Hệ thống điện & lò sưởi toa hoạt động ổn định lúc 06:30 sáng.",
+			"text_en": "✓ Train electrical grid & cabin heating stable at 06:30.",
+		})
+
+	var morning_dict := {
+		"new_day": new_day,
+		"event_type": ev_type,
+		"city_name": city_name,
+		"trader_arrived_today": trader_arrived_today,
+		"next_trader_day": next_trader_day,
+		"event_cards": event_cards,
+		"crew_snapshots": crew_snaps,
+		"system_lines": sys_lines,
+		"rain_collected": rain_collected,
+	}
+
+	_refresh_clock_ui()
+	_refresh_survivor_card_ui()
+	_refresh_contextual_journey_hud()
+	if v060 != null:
+		v060.refresh_hud()
+	if morning_report_panel != null:
+		if camera_rig != null:
+			camera_rig.input_enabled = false
+		morning_report_panel.show_report(morning_dict)
+	return morning_dict
 
 
 func _trigger_radio_scan(context: String, forced_id: String = "") -> bool:
@@ -4471,24 +5620,7 @@ func _sync_from_settings() -> void:
 
 func _make_torn_paper_top_strip() -> PanelContainer:
 	var p := PanelContainer.new()
-	var tex := load("res://assets/textures/torn_paper_top.png") as Texture2D
-	if tex != null:
-		var st := StyleBoxTexture.new()
-		st.texture = tex
-		st.texture_margin_left = 10
-		st.texture_margin_right = 24
-		st.texture_margin_top = 8
-		st.texture_margin_bottom = 12
-		st.content_margin_left = 12
-		st.content_margin_right = 24
-		st.content_margin_top = 6
-		st.content_margin_bottom = 13
-		p.add_theme_stylebox_override("panel", st)
-	else:
-		var s := StyleBoxFlat.new()
-		s.bg_color = Color(0.84, 0.80, 0.72, 0.96)
-		s.content_margin_left = 12; s.content_margin_right = 18; s.content_margin_top = 5; s.content_margin_bottom = 7
-		p.add_theme_stylebox_override("panel", s)
+	p.add_theme_stylebox_override("panel", UITheme.make_gunmetal_panel(UITheme.COLOR_STEEL_BORDER, 6, 14, 9, UITheme.COLOR_GUNMETAL_HEADER))
 	return p
 
 

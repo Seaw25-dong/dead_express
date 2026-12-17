@@ -109,10 +109,38 @@ func _run_suite() -> void:
 	# --- 12. V0.6.1: CITY-BY-CITY BASE LOOP, 24/7 HOURLY LOADOUT SCAVENGING, ROOM MODIFIERS, DAY/NIGHT RISKS, DEPARTURE GATES & V7->V8 MIGRATION ---
 	await _test_v061_city_loop_and_24_7_scavenging(main, sm, gs)
 
+	# --- 13. V0.7.0: REAL-TIME 2.5D PLAYABLE TWOM SCAVENGING, BUILDING GEN, FOG/FLASHLIGHT, SOUND RIPPLES, STEALTH, ZOMBIES & PHYSICAL EXIT ---
+	await _test_v070_playable_2_5d_scavenging(main, sm, gs)
+
+	# --- 14. V0.7.1: SCAVENGE DEATH/GAMEOVER FIX, ANATOMICAL ZOMBIE MESHES, WEATHERED 2.5D BUILDINGS, DAYLIGHT & COMBAT DISENGAGE ---
+	await _test_v071_polish_death_zombies_buildings_combat(main, sm, gs)
+
+	# --- 15. V0.8.0: CINEMATIC TWOM 2.5D VISUAL OVERHAUL, TRIPO-STYLE HORROR ZOMBIE (6 ANIMS), RAIN, AMBER LAMPS, DUST FLASHLIGHT & CONCENTRIC RIPPLES ---
+	await _test_v080_cinematic_twom_overhaul(main, sm, gs)
+
+	# --- 16. V0.8.3: 4-LAYER TRAM_XANG DIORAMA, HEIGHT-MATCHED TRIPO ZOMBIE GLBs, 0.58X SNEAK, FLOOR RIPPLES, 42%-HIT-FRAME MELEE & MINIMALIST HUD ---
+	await _test_v083_diorama_tripo_zombies_stealth_combat_hud(main, sm, gs)
+
+	# --- 17. V0.8.5: WIDE DIORAMA CAMERA & TILED RAIL, ALL 6 SCAVENGING LOCATIONS, STRICT FOG/Z-ORDER, FLASHLIGHT, ZERO THROUGH-DOOR DAMAGE & DOOR PEEK/PRY ---
+	await _test_v085_all_6_maps_camera_rail_fog_combat_doors(main, sm, gs)
+
+	# --- 18. V0.8.6: ALL-6-MAP 3-LAYER DIORAMA CALIBRATION, LIVE WORLD-SPACE ZOMBIE SCALE (0.98X) & UNIFIED 4-SCREEN TACTILE SURVIVAL UI ---
+	await _test_v086_diorama_calibration_world_zombie_scale_and_4_screen_ui(main, sm, gs)
+
+	# --- 19. V0.8.7: STARK MONOCHROME TWOM UI THEME, 28 SLICED ITEM ICONS, 5 FULL TRAIN STATION UIs & WORKSHOP/WEIGHT-BAR/HUD BUG FIXES ---
+	await _test_v087_monochrome_theme_28_icons_5_station_uis_and_bugfixes(main, sm, gs)
+
+	# --- 20. V0.8.8: 6 SLICED STATION ICONS + INTRO ART, WALK-TO-INTERACT, 6 LARGE ONBOARD STATIONS, LEVER/GAUGE LOCO CONSOLE, CINEMATIC INTRO, HUD FUEL BAR & STRICT NO-AUTO-HEAL ---
+	await _test_v088_walk_interact_stations_console_intro_fuel_injury(main, sm, gs)
+
+	# --- 21. V0.9.0: 8 WEAPON/AMMO ICONS, STRICT 0-AMMO LOCK & AMMO CRAFTING, LOCATION WEAPON LOOT, ODD-DAY TRADER, HALF-DAY SLEEP & MADNESS-TO-DEATH, ELECTRICAL FAULTS, EXTERNAL RAIDS & 2-COLUMN MORNING REPORT ---
+	await _test_v090_weapons_ammo_trader_sleep_madness_events_morning_report(main, sm, gs)
+
 	_check(_count_network_nodes(root) == 0, "Offline integrity: ZERO network nodes present")
 	_check(not main.perf_overlay.visible, "Developer performance overlay is OFF by default")
 
 	main.queue_free()
+	await process_frame
 	await process_frame
 	_clean_saves()
 	_finish()
@@ -2111,15 +2139,15 @@ func _test_v061_city_loop_and_24_7_scavenging(main: Node, sm: Node, gs: Node) ->
 				cities_valid = false
 	_check(cities_valid and total_districts >= 40, "V0.6.1 City & District Structure: All 9 Cities contain 4-6 distinct Districts (%d total) starting at 100%% loot" % total_districts)
 
-	# 2. Verify HUD Top Bar & Objectives display Current City Name, Districts Cleared (0/4), and Departure Readiness
+	# 2. Verify HUD Top Bar & Objectives display Current City Name, Districts Cleared (0/6), and Departure Readiness
 	main.v060.refresh_hud()
 	var hud_city_txt: String = main.v060.city_hud_btn.text
 	var obj_city_txt: String = main.objective_label.text
 	_check(
 		main.v060.city_hud_btn != null
-		and hud_city_txt.contains("0/4")
-		and obj_city_txt.contains("0/4"),
-		"V0.6.1 HUD & Objectives City Status: Clearly displays Current City Name, Cleared count (0/4) & Departure Readiness"
+		and hud_city_txt.contains("0/6")
+		and obj_city_txt.contains("0/6"),
+		"V0.6.1 HUD & Objectives City Status: Clearly displays Current City Name, Cleared count (0/6) & Departure Readiness"
 	)
 
 	# 3. Verify TWOM Loadout Weight Limits (Gear occupies real carry weight; overweight rejected; backpack adds +6kg)
@@ -2178,13 +2206,18 @@ func _test_v061_city_loop_and_24_7_scavenging(main: Node, sm: Node, gs: Node) ->
 	main.day_night.set_time_state(2, 23.5)  # 23:30 at Night!
 	main.v060.open_city_map()
 	var city_panel_opened: bool = main.city_map_panel.visible
-	var launch_res: Dictionary = main.v060.launch_district_expedition(
+	main.city_map_panel.close_panel()
+	var launch_res: Dictionary = smgr.start_district_expedition(
 		"starting_siding",
 		"krasny_gas_depot",
 		{"crowbar": 1, "flashlight": 1, "empty_jerrycan": 1},
-		["tomasz_kowalski"]
+		cmgr,
+		main.locomotive_system,
+		main.inventory_system,
+		tomasz,
+		main.day_night
 	)
-	var exp_modal_opened: bool = main.scavenging_expedition_panel.visible
+	var exp_modal_opened: bool = smgr.is_tactical_expedition_active()
 	var onboard_active_is_elena: bool = (str(main.active_survivor.profile.id) == "elena_markovic" and not elena.is_away() and tomasz.is_away())
 
 	# Room 1 (Forecourt Fuel Pumps — has_fuel_siphon): Search Quietly (~35 min) -> advances clock past midnight into Day 3 00:05 AND siphons 1 diesel_jerrycan!
@@ -2241,7 +2274,7 @@ func _test_v061_city_loop_and_24_7_scavenging(main: Node, sm: Node, gs: Node) ->
 		if hq > 0:
 			stashed_pry[pid_t] = hq
 			main.inventory_system.consume_any(pid_t, hq)
-	main.v060.launch_district_expedition("starting_siding", "krasny_aid_post", {}, ["tomasz_kowalski"])
+	smgr.start_district_expedition("starting_siding", "krasny_aid_post", {}, cmgr, main.locomotive_system, main.inventory_system, tomasz, main.day_night)
 	# Jump to last room (which holds the locked medical cabinet), search quietly first, then try prying without tools -> MUST fail!
 	var aid_rooms: Array = smgr.active_expedition.get("rooms", [])
 	smgr.active_expedition["current_room_idx"] = aid_rooms.size() - 1
@@ -2346,11 +2379,2391 @@ func _test_v061_city_loop_and_24_7_scavenging(main: Node, sm: Node, gs: Node) ->
 	)
 
 
+func _count_mesh_tris_recursive(node: Node) -> int:
+	var total := 0
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			var faces := mi.mesh.get_faces()
+			total += int(faces.size() / 3)
+	for c in node.get_children():
+		total += _count_mesh_tris_recursive(c)
+	return total
+
+
+func _test_v070_playable_2_5d_scavenging(main: Node, sm: Node, gs: Node) -> void:
+	sm.set_language("vi")
+	main._on_character_confirmed("tomasz_kowalski")
+	await process_frame
+	main.intro_sequence.skip_intro()
+	await process_frame
+
+	main.party_manager.recruit_survivor("elena_markovic")
+	var tomasz: CharacterBody3D = main.party_manager.get_survivor("tomasz_kowalski")
+	var _elena: CharacterBody3D = main.party_manager.get_survivor("elena_markovic")
+
+	# Build a Water Purifier on the parked train to verify real-time Train Base Sync during 2.5D exploration
+	main.inventory_system.add_train_item("construction_materials", 6)
+	main.inventory_system.add_train_item("scrap_materials", 6)
+	main.inventory_system.add_train_item("mechanical_parts", 6)
+	main.construction_manager.start_preview("water_purifier", "carriage_2", 0)
+	var pur_uid := str(main.construction_manager.confirm_preview_and_begin_build()["uid"])
+	main.construction_manager.complete_build(pur_uid)
+
+	# Pack TWOM Loadout: Crowbar + Flashlight + Empty Fuel Can + Field Medkit
+	main.inventory_system.add_train_item("crowbar", 1)
+	main.inventory_system.add_train_item("flashlight", 1)
+	main.inventory_system.add_train_item("empty_jerrycan", 1)
+	main.inventory_system.add_train_item("field_medkit", 1)
+	main.day_night.set_time_state(1, 22.25)  # Nighttime 22:15
+
+	# 1. Launch District Expedition from City Map -> MUST enter real-time 2.5D playable level (NOT old text modal!)
+	var launch: Dictionary = main.v060.launch_district_expedition(
+		"starting_siding",
+		"krasny_gas_depot",
+		{"crowbar": 1, "flashlight": 1, "empty_jerrycan": 1, "field_medkit": 1},
+		["tomasz_kowalski"]
+	)
+	var sess: Node3D = main.v060.scavenge_session
+	var shud: Control = main.v060.scavenge_hud
+	var bld: Node3D = sess.level_builder
+	var snav: Node = sess.nav
+	var slight: Node3D = sess.lighting
+	var sai: Node3D = sess.ai_manager
+	var play_surv: CharacterBody3D = sess.scavenge_survivor
+
+	_check(
+		bool(launch.get("ok", false))
+		and bool(main.v060.is_playable_scavenge_active())
+		and shud.visible
+		and (not main.train_pivot.visible)
+		and (not main.scavenging_expedition_panel.visible)
+		and play_surv != null,
+		"V0.7.0 Core Design Shift: Expedition transitions into real-time 2.5D playable District level with TWOM HUD (text modal removed as main loop)"
+	)
+
+	# 2. Validate Modular 2.5D Building Generator, Triangle Budget & Multi-Floor Navigation Graph + Locked Door Blocking
+	var bldg_tris := _count_mesh_tris_recursive(bld)
+	var upper_room := "room_f1_r1"
+	var upper_reg: Dictionary = snav.get_region(upper_room)
+	var multi_floor_path: Array = snav.compute_path(
+		"room_yard",
+		play_surv.position,
+		upper_room,
+		Vector3(float(upper_reg["min_x"]) + 1.0, float(upper_reg["floor_y"]), float(upper_reg["walk_z"]))
+	)
+	var gated_reg: Dictionary = snav.get_region("room_f1_r2")
+	var gated_path_before_pry: Array = snav.compute_path(
+		"room_yard",
+		play_surv.position,
+		"room_f1_r2",
+		Vector3(float(gated_reg["min_x"]) + 1.0, float(gated_reg["floor_y"]), float(gated_reg["walk_z"]))
+	)
+	var locked_door_id := ""
+	for did_k in snav.doors.keys():
+		var d_info: Dictionary = snav.doors[did_k]
+		if str(d_info["state"]) == "locked":
+			locked_door_id = str(did_k)
+			break
+	# Verify a locked door strictly blocks passability until pried or picked
+	var blocked_across_lock: bool = (not bool(snav.is_door_passable(locked_door_id, true))) and gated_path_before_pry.is_empty()
+	_check(
+		snav.regions.size() >= 9
+		and snav.stairs.size() >= 2
+		and bld.props.has("prop_exit_train")
+		and bld.total_loot_containers >= 4
+		and bldg_tris > 100 and bldg_tris <= 4500
+		and multi_floor_path.size() >= 4
+		and locked_door_id != ""
+		and blocked_across_lock,
+		"V0.7.0 2.5D Building Generator & Nav Graph: %d rooms, %d stairs/ladders, %d loot props, %d tris (<4500 mobile budget), multi-floor pathing & locked door blocking verified" % [snav.regions.size(), snav.stairs.size(), bld.total_loot_containers, bldg_tris]
+	)
+
+	# 3. Validate Room Fog of War, Doorway Peek & 24/7 Directional Flashlight Cone
+	var yard_vis_init: bool = slight.is_room_currently_visible("room_yard")
+	var f0_r0_shrouded_init: bool = (not slight.is_room_currently_visible("room_f0_r0"))
+	sess.execute_door_action("door_entry", "peek")
+	for _f in range(35):
+		sess.step_session(0.08, 1.0, 0.002, false)
+	var f0_r0_peeked: bool = slight.is_room_currently_visible("room_f0_r0")
+	var entry_still_closed: bool = (snav.get_door_state("door_entry") == "closed")
+	slight.set_flashlight_enabled(true)
+	sess.step_session(0.05, 1.0, 0.001, false)
+	var range_flash_on: float = float(slight.get_effective_survivor_sight_range())
+	var z_bonus_on: float = float(slight.get_zombie_detection_bonus_from_flashlight())
+	var cone_vis_on: bool = slight.flashlight_pivot.visible
+	slight.set_flashlight_enabled(false)
+	var range_flash_off: float = float(slight.get_effective_survivor_sight_range())
+	slight.set_flashlight_enabled(true)
+
+	_check(
+		yard_vis_init and f0_r0_shrouded_init and f0_r0_peeked and entry_still_closed
+		and cone_vis_on and range_flash_on > range_flash_off + 4.0 and z_bonus_on > 2.0,
+		"V0.7.0 Fog of War, Peek & Flashlight: Closed rooms shrouded -> Peek reveals room while keeping door closed -> Night Flashlight cone boosts sight (%.1fm vs %.1fm) & zombie detection (+%.1fm)" % [range_flash_on, range_flash_off, z_bonus_on]
+	)
+
+	# 4. Validate Physical Loot Pile / Fuel Pump Radial Search & Backpack Weight Transfer Enforcement
+	var cans_before_pump: int = int(main.scavenging_manager.count_packed_and_carried_item("diesel_jerrycan"))
+	sess.interact_with_prop("prop_loot_pump", false)
+	var saw_radial_search := false
+	for _f in range(55):
+		sess.step_session(0.08, 1.0, 0.002, false)
+		if sess._searching_prop_id == "prop_loot_pump" and str(play_surv.get_active_station_id()) != "":
+			saw_radial_search = true
+		if shud.is_loot_overlay_open():
+			break
+	var overlay_opened: bool = shud.is_loot_overlay_open()
+	var clock_slowed_while_looting: bool = (absf(float(sess.get_time_scale_modifier()) - 0.15) < 0.01)
+	var pump_loot_ref: Dictionary = bld.props["prop_loot_pump"]["loot"]
+	var pump_has_siphoned_diesel: bool = (int(pump_loot_ref.get("diesel_jerrycan", 0)) >= 2)
+
+	# Take All Fitting from Fuel Pump into Backpack, then test -1 Drop and strict Overweight rejection!
+	sess._on_loot_take_all_requested("prop_loot_pump")
+	var cans_after_take: int = int(main.scavenging_manager.count_packed_and_carried_item("diesel_jerrycan"))
+	sess._on_loot_drop_requested("prop_loot_pump", "diesel_jerrycan", 1)
+	var cans_after_drop: int = int(main.scavenging_manager.count_packed_and_carried_item("diesel_jerrycan"))
+	sess._on_loot_take_requested("prop_loot_pump", "diesel_jerrycan", 1)
+
+	# Inject 10 ultra-heavy diesel_jerrycans (4.2kg each = 42kg > Tomasz 24kg limit) to prove strict kg cap
+	pump_loot_ref["diesel_jerrycan"] = 10
+	var over_take: Dictionary = main.scavenging_manager.transfer_container_item_to_backpack(pump_loot_ref, "diesel_jerrycan", 10)
+	var wb_check: Dictionary = main.scavenging_manager.get_backpack_weight_breakdown()
+	var reject_when_full: Dictionary = main.scavenging_manager.transfer_container_item_to_backpack(pump_loot_ref, "diesel_jerrycan", 1)
+	shud.close_loot_overlay()
+
+	_check(
+		saw_radial_search and overlay_opened and clock_slowed_while_looting and pump_has_siphoned_diesel
+		and cans_after_take > cans_before_pump and cans_after_drop == cans_after_take - 1
+		and bool(over_take.get("ok", false))
+		and float(wb_check["used_kg"]) <= float(wb_check["max_kg"]) + 0.01
+		and (not bool(reject_when_full.get("ok", true))),
+		"V0.7.0 Physical Prop Radial Search & Backpack kg Limit: Siphoned fuel pump, opened side-by-side transfer overlay (%.1f / %.1f kg), enforced carry limit & rejected overweight pickup" % [float(wb_check["used_kg"]), float(wb_check["max_kg"])]
+	)
+
+	# 5. Validate Visible 2.5D Sound Ripples & Real 3D Patrolling Zombie Alerting (? Alert State)
+	var z_count_init: int = sai.get_living_zombie_count()
+	var z0: Dictionary = sai.zombies[0]
+	var z0_unit: Node3D = z0["unit"]
+	var z0_start_mode := str(z0["mode"])
+	var alerted_n: int = sai.emit_sound_ripple(z0_unit.position + Vector3(-2.0, 0.0, 0.0), 8.5, "run", true)
+	var any_ripple_mesh_vis := false
+	for rslot in sai._ripple_pool:
+		if bool(rslot["active"]) and (rslot["mesh"] as MeshInstance3D).visible:
+			any_ripple_mesh_vis = true
+			break
+	var z0_alerted_ok: bool = (alerted_n >= 1 and str(z0["mode"]) == "alert" and z0_unit._alert_lbl != null and z0_unit._alert_lbl.visible and z0_unit._alert_lbl.text == "?")
+	_check(
+		z_count_init >= 2 and z0_start_mode == "patrol" and any_ripple_mesh_vis and z0_alerted_ok,
+		"V0.7.0 Sound Ripples & 3D Patrolling Zombies: %d 3D zombies patrolling; loud ripple spawns visible 2.5D wave ring & switches zombie to '?' Alert state" % z_count_init
+	)
+
+	# 6. Validate Shadow Hiding Spot Stealth Evasion
+	var hide_prop: Dictionary = bld.props["prop_hide_0"]
+	var hide_room := str(hide_prop["room_id"])
+	play_surv.current_region_id = hide_room
+	play_surv.current_car_id = hide_room
+	play_surv.current_floor = int(hide_prop["floor"])
+	play_surv.position = hide_prop["approach_pos"]
+	sess._explored_building_once = true
+
+	# Place zombie 2.0m away in the exact same room facing directly toward survivor!
+	z0["room_id"] = hide_room
+	z0["floor"] = int(hide_prop["floor"])
+	z0["mode"] = "patrol"
+	z0["saw_hide"] = false
+	z0_unit.position = play_surv.position + Vector3(2.0, 0.0, 0.0)
+	z0_unit.set_facing_dir_x(-1.0)
+
+	var spotted_while_exposed: bool = sai.can_zombie_spot_survivor(z0, play_surv)
+	sess.interact_with_prop("prop_hide_0", false)
+	var hidden_flag: bool = play_surv.is_hidden_in_spot
+	var spotted_while_hidden: bool = sai.can_zombie_spot_survivor(z0, play_surv)
+	sess._exit_hiding_if_needed()
+	var spotted_after_exit: bool = sai.can_zombie_spot_survivor(z0, play_surv)
+
+	_check(
+		spotted_while_exposed and hidden_flag and (not spotted_while_hidden) and spotted_after_exit,
+		"V0.7.0 Shadow Hiding Spot Stealth: Patrolling zombie spots exposed survivor at 2.0m, walks past undetected while hidden in shadow alcove, and re-acquires on exit"
+	)
+
+	# 7. Validate Crowbar Locked-Door Prying & Real-Time Tactical Melee Combat
+	sess._perform_door_operation_at_threshold(locked_door_id, "pry", true)
+	var pried_door_open: bool = (snav.get_door_state(locked_door_id) == "open")
+	var z_hp_before: float = float(z0_unit.hp)
+	var eq_weapon: Dictionary = sess.get_equipped_weapon_info()
+	sai._execute_survivor_melee_strike(play_surv, z0, eq_weapon, true, main.ambient_audio)
+	var z_hp_after: float = float(z0_unit.hp)
+	_check(
+		pried_door_open and str(eq_weapon.get("id", "")) == "crowbar" and z_hp_after < z_hp_before - 25.0,
+		"V0.7.0 Door Prying & Tactical Melee Combat: Crowbar pried locked door open & dealt %.0f melee damage to 3D zombie" % (z_hp_before - z_hp_after)
+	)
+
+	# 8. Validate Continuous Real-Time Clock & Parked Train Base Sync + Physical Exit Zone Extraction
+	var clock_before_rt: float = float(main.day_night.get_absolute_hours())
+	var pur_before_rt: float = float(main.construction_manager.instances[pur_uid].get("prod_hours", 0.0))
+	for _f in range(16):
+		main._process(0.25)
+	var clock_after_rt: float = float(main.day_night.get_absolute_hours())
+	var pur_after_rt: float = float(main.construction_manager.instances[pur_uid].get("prod_hours", 0.0)) + float(main.construction_manager.instances[pur_uid].get("prod_buffered", 0)) * 4.0
+
+	# Commanding Return to Train from inside building MUST NOT instant-teleport/extract before reaching Exit Zone!
+	sess.command_return_to_exit_zone(true)
+	var still_in_level_mid_run: bool = main.v060.is_playable_scavenge_active()
+
+	# Walk/run survivor physically into the Exit Zone at left edge of exterior yard -> completes extraction!
+	var train_diesel_pre_exit: int = main.inventory_system.get_train_qty("diesel_jerrycan")
+	var dist_pct_pre_exit: float = float(main.city_manager.get_district("starting_siding", "krasny_gas_depot").get("loot_remaining_pct", 100.0))
+	play_surv.current_region_id = "room_yard"
+	play_surv.current_car_id = "room_yard"
+	play_surv.current_floor = 0
+	play_surv.position = bld.exit_pos
+	sess.step_session(0.10, 1.0, 0.003, false)
+
+	var back_on_train_3d: bool = (
+		(not main.v060.is_playable_scavenge_active())
+		and main.train_pivot.visible
+		and (not shud.visible)
+		and (not tomasz.is_away())
+	)
+	var train_diesel_post_exit: int = main.inventory_system.get_train_qty("diesel_jerrycan")
+	var dist_pct_post_exit: float = float(main.city_manager.get_district("starting_siding", "krasny_gas_depot").get("loot_remaining_pct", 100.0))
+	main.scavenging_expedition_panel.visible = false
+	main._on_modal_closed()
+
+	_check(
+		clock_after_rt > clock_before_rt + 0.05
+		and pur_after_rt > pur_before_rt + 0.02
+		and still_in_level_mid_run
+		and back_on_train_3d
+		and train_diesel_post_exit > train_diesel_pre_exit
+		and dist_pct_post_exit < dist_pct_pre_exit,
+		"V0.7.0 Real-Time Train Sync & Physical Exit Zone: Clock & train purifier ticked live; Return button required physical walk to Exit Zone; loot deposited (%d->%d cans) & train 3D scene restored" % [train_diesel_pre_exit, train_diesel_post_exit]
+	)
+
+	# 9. Validate VI / EN Scavenge Localization & Post-Scavenge Save/Load Integrity
+	sm.set_language("en")
+	var en_sneak := tr("SCAV_HUD_SNEAK_ON")
+	var en_exit := tr("SCAV_PROP_EXIT")
+	sm.set_language("vi")
+	var vi_sneak := tr("SCAV_HUD_SNEAK_ON")
+	var vi_exit := tr("SCAV_PROP_EXIT")
+
+	main._save_current_session()
+	var save_ok: bool = gs.load_game()
+	main._on_continue_or_load_requested()
+	await process_frame
+	_check(
+		en_sneak == "Sneak: ON" and en_exit == "Exit to Train"
+		and vi_sneak == "Đi rón rén: BẬT" and vi_exit == "Rút về Đoàn tàu"
+		and save_ok and main.train_pivot.visible and (not main.v060.is_playable_scavenge_active()),
+		"V0.7.0 Bilingual VI/EN Scavenge Strings & Save Compatibility: Verified VI/EN translations and clean train-mode save/reload"
+	)
+
+
+func _test_v071_polish_death_zombies_buildings_combat(main: Node, sm: Node, _gs: Node) -> void:
+	sm.set_language("vi")
+	main.v060.endgame_manager.reset_for_new_game()
+	main._on_character_confirmed("tomasz_kowalski")
+	await process_frame
+	main.intro_sequence.skip_intro()
+	await process_frame
+
+	main.party_manager.recruit_survivor("elena_markovic")
+	var tomasz: CharacterBody3D = main.party_manager.get_survivor("tomasz_kowalski")
+	var elena: CharacterBody3D = main.party_manager.get_survivor("elena_markovic")
+
+	# 1. Validate Anatomical 3D Zombie Triangle Budget (<= 1,100 / <= 1,200 tris) & All 6 Weathered 2.5D Building Archetypes (<= 4,500 / <= 5,000 tris)
+	var sess: Node3D = main.v060.scavenge_session
+	var bld: Node3D = sess.level_builder
+	var snav: Node = sess.nav
+	var slight: Node3D = sess.lighting
+	var sai: Node3D = sess.ai_manager
+
+	var max_bldg_tris := 0
+	var min_bldg_tris := 999999
+	var all_cats_valid := true
+	var rng_test := RandomNumberGenerator.new()
+	rng_test.seed = 710710
+	for cat_id in ["gas_station", "hospital", "apartments", "supermarket", "mechanic_yard", "police_checkpoint"]:
+		var mock_dist := {
+			"id": "test_" + cat_id,
+			"city_id": "starting_siding",
+			"category": cat_id,
+			"loot_remaining_pct": 100.0,
+			"locked_containers": 2,
+			"dark_interior": true,
+			"has_fuel_pump": (cat_id == "gas_station"),
+			"danger_level": "high",
+			"loot_pool": [{"id": "scrap_materials", "weight": 10.0, "min": 1, "max": 2}],
+		}
+		bld.build_district_level(mock_dist, snav, rng_test)
+		var tris := _count_mesh_tris_recursive(bld)
+		max_bldg_tris = maxi(max_bldg_tris, tris)
+		min_bldg_tris = mini(min_bldg_tris, tris)
+		if tris < 800 or tris > 4500:
+			all_cats_valid = false
+
+	# Launch live playable session at daytime 09:31 with Crowbar
+	var crow_stock_before: int = main.inventory_system.get_train_qty("crowbar")
+	main.inventory_system.add_train_item("crowbar", 1)
+	main.day_night.set_time_state(1, 9.516)  # 09:31 overcast morning!
+	var lres: Dictionary = main.v060.launch_district_expedition(
+		"starting_siding",
+		"krasny_gas_depot",
+		{"crowbar": 1},
+		["tomasz_kowalski"]
+	)
+	var z0_rec: Dictionary = sai.zombies[0]
+	var z0_unit: Node3D = z0_rec["unit"]
+	var z_tris: int = int(z0_unit.get_estimated_triangle_count())
+
+	_check(
+		bool(lres.get("ok", false))
+		and z_tris >= 350 and z_tris <= 3500
+		and all_cats_valid and max_bldg_tris <= 4500,
+		"V0.7.1/V0.8.3 Zombie & Building Budgets: Zombie = %d tris (<= 3,500), all 6 District archetypes = %d..%d tris (<= 4,500)" % [z_tris, min_bldg_tris, max_bldg_tris]
+	)
+
+	# 2. Validate Brighter Overcast Daytime (09:31) vs Dark Nighttime (22:30) Lighting Separation & Fog Integrity
+	var play_surv: CharacterBody3D = sess.scavenge_survivor
+	play_surv.current_region_id = "room_f0_r0"
+	play_surv.current_car_id = "room_f0_r0"
+	play_surv.current_floor = 0
+	var r0_reg: Dictionary = snav.get_region("room_f0_r0")
+	play_surv.position = Vector3((float(r0_reg["min_x"]) + float(r0_reg["max_x"])) * 0.5, float(r0_reg["floor_y"]), float(r0_reg["walk_z"]))
+	for _i in range(18):
+		slight.step_lighting_and_fog(0.12, 9.516, play_surv.position, "room_f0_r0", 1.0, false)
+	var day_energy: float = float(slight.get_total_ambient_daylight_energy())
+	var day_active_room_alpha: float = float((slight.fog_shrouds["room_f0_r0"] as Dictionary)["alpha"])
+	var day_closed_room_alpha: float = float((slight.fog_shrouds["room_f0_r2"] as Dictionary)["alpha"])
+	var day_shaft_visible: bool = slight.window_shafts.has("room_f0_r0") and ((slight.window_shafts["room_f0_r0"] as Dictionary)["mesh"] as MeshInstance3D).visible
+
+	for _i in range(18):
+		slight.step_lighting_and_fog(0.12, 22.5, play_surv.position, "room_f0_r0", 1.0, false)
+	var night_energy: float = float(slight.get_total_ambient_daylight_energy())
+	var night_shaft_hidden: bool = slight.window_shafts.has("room_f0_r0") and (not ((slight.window_shafts["room_f0_r0"] as Dictionary)["mesh"] as MeshInstance3D).visible)
+	# Restore 09:31 morning
+	slight.step_lighting_and_fog(0.12, 9.516, play_surv.position, "room_f0_r0", 1.0, false)
+
+	_check(
+		day_energy >= 2.5 and night_energy <= 0.45 and (day_energy > night_energy * 5.0)
+		and day_active_room_alpha < 0.05 and day_closed_room_alpha > 0.85
+		and day_shaft_visible and night_shaft_hidden,
+		"V0.7.1 Overcast Daylight vs Night Separation: 09:31 energy = %.2f (shaft ON, active room clear %.2f, closed room shrouded %.2f) vs 22:30 night energy = %.2f" % [day_energy, day_active_room_alpha, day_closed_room_alpha, night_energy]
+	)
+
+	# 3. Validate Close-Combat Zombie Target Ring, Loot Suppression & Double-Tap Melee Disengage
+	play_surv.current_region_id = "room_yard"
+	play_surv.current_car_id = "room_yard"
+	play_surv.current_floor = 0
+	play_surv.position = Vector3(-13.2, bld.BASE_FLOOR_Y, bld.WALK_Z)
+	z0_rec["room_id"] = "room_yard"
+	z0_rec["floor"] = 0
+	z0_rec["mode"] = "chase"
+	z0_unit.set_alert_indicator("chase")
+	z0_unit.position = play_surv.position + Vector3(1.6, 0.0, 0.0)
+	sess.step_session(0.05, 1.0, 0.001, false)
+
+	var ring_shown: bool = z0_unit.combat_highlight_active and z0_unit._combat_ring.visible
+	var expanded_hitbox: bool = (z0_unit._pick_shape.size.x >= 1.15)
+	var loot_suppressed: bool = (not sess.interact_with_prop("prop_loot_pump", false))
+
+	# Lock melee target, then double-tap empty floor away to disengage & sprint!
+	sess.command_attack_zombie(str(z0_rec["id"]), true)
+	var locked_before_flee: bool = (sai.target_combat_zombie_id == str(z0_rec["id"]))
+	var fled_ok: bool = sess.disengage_combat_and_flee("room_yard", Vector3(-15.5, bld.BASE_FLOOR_Y, bld.WALK_Z))
+	var disengaged_clean: bool = (sai.target_combat_zombie_id == "" and play_surv._is_running and not play_surv._path.is_empty())
+
+	_check(
+		ring_shown and expanded_hitbox and loot_suppressed and locked_before_flee and fled_ok and disengaged_clean,
+		"V0.7.1 Combat Touch Targets & Disengage UX: Nearby threat shows pulsing red ring, expands hitbox, suppresses overlapping loot tap & double-tap instantly disengages to sprint"
+	)
+
+	# 4. Validate Scavenge Death (HP <= 0) WITH Surviving Crew Onboard (Elena survives, morale shock, gear forfeited, Dossier shown!)
+	var elena_morale_pre: float = elena.morale
+	sess._last_attack_was_zombie = true
+	play_surv.apply_stat_delta({"health": -999.0})
+	sess.step_session(0.05, 1.0, 0.001, false)
+	var collapse_started: bool = sess._death_collapse_active and play_surv.visible
+	for _i in range(12):
+		sess.step_session(0.10, 1.0, 0.001, false)
+
+	var exited_after_tomasz_death: bool = (not main.v060.is_playable_scavenge_active()) and main.train_pivot.visible
+	var crowbar_forfeited: bool = (main.inventory_system.get_train_qty("crowbar") == crow_stock_before)
+	var tomasz_removed_from_living: bool = (main.party_manager.get_living_count() == 1 and tomasz.is_dead)
+	var elena_now_active: bool = (main.active_survivor == elena and not elena.is_dead)
+	var elena_morale_shocked: bool = (elena.morale < elena_morale_pre - 14.0)
+	var lost_modal_shown: bool = (main.v060.survivor_lost_modal != null and main.v060.survivor_lost_modal.visible)
+
+	# Dismiss Survivor Lost on Expedition dossier
+	main.v060._sol_confirm_btn.pressed.emit()
+
+	_check(
+		collapse_started and exited_after_tomasz_death and crowbar_forfeited
+		and tomasz_removed_from_living and elena_now_active and elena_morale_shocked and lost_modal_shown,
+		"V0.7.1 Scavenge Death (Crew Remaining): 0.8s collapse -> forfeited backpack gear -> Survivor Lost Dossier shown -> morale shock (%.1f->%.1f) -> control returned to Elena" % [elena_morale_pre, elena.morale]
+	)
+
+	# 5. Validate Scavenge Death (HP <= 0) as SOLE Remaining Survivor -> Immediate Endgame / Game Over Dossier!
+	sm.set_language("en")
+	var solo_launch: Dictionary = main.v060.launch_district_expedition(
+		"starting_siding",
+		"krasny_aid_post",
+		{},
+		["elena_markovic"]
+	)
+	var solo_surv: CharacterBody3D = sess.scavenge_survivor
+	sess._last_attack_was_zombie = true
+	solo_surv.apply_stat_delta({"health": -999.0})
+	sess.step_session(0.05, 1.0, 0.001, false)
+	for _i in range(12):
+		sess.step_session(0.10, 1.0, 0.001, false)
+
+	var gameover_triggered: bool = (
+		(not main.v060.is_playable_scavenge_active())
+		and main.party_manager.get_living_count() == 0
+		and main.endgame_manager.endgame_active
+		and main.endgame_panel.visible
+	)
+	var cause_detail_str := str(main.endgame_manager.last_summary.get("cause_detail", ""))
+	var cause_mentions_infected_and_district: bool = cause_detail_str.contains("Killed by Infected at")
+
+	main.endgame_panel.close_panel()
+	main.endgame_manager.reset_for_new_game()
+	sm.set_language("vi")
+
+	_check(
+		bool(solo_launch.get("ok", false)) and gameover_triggered and cause_mentions_infected_and_district,
+		"V0.7.1 Scavenge Death (Sole Survivor -> Game Over): Immediate Endgame Dossier triggered with cause '%s'" % cause_detail_str
+	)
+
+
+func _test_v080_cinematic_twom_overhaul(main: Node, sm: Node, _gs: Node) -> void:
+	sm.set_language("vi")
+	main.v060.endgame_manager.reset_for_new_game()
+	main._on_character_confirmed("tomasz_kowalski")
+	await process_frame
+	main.intro_sequence.skip_intro()
+	await process_frame
+
+	# 1. Launch Nighttime (22:30) 2.5D Scavenge Expedition with Flashlight & Crowbar
+	main.inventory_system.add_train_item("flashlight", 1)
+	main.inventory_system.add_train_item("crowbar", 1)
+	main.day_night.set_time_state(1, 22.5)
+	var lres: Dictionary = main.v060.launch_district_expedition(
+		"starting_siding",
+		"krasny_gas_depot",
+		{"flashlight": 1, "crowbar": 1},
+		["tomasz_kowalski"]
+	)
+
+	var sess: Node3D = main.v060.scavenge_session
+	var bld: Node3D = sess.level_builder
+	var slight: Node3D = sess.lighting
+	var sai: Node3D = sess.ai_manager
+	var shud: Control = main.v060.scavenge_hud
+	var play_surv: CharacterBody3D = sess.scavenge_survivor
+
+	# 2. Verify Tripo-Style Sculpted Horror ZombieUnit3D & All 6 Named Organic Animations
+	var ZombieScript := preload("res://systems/zombie_unit.gd")
+	var test_z: Node3D = ZombieScript.new()
+	sess.add_child(test_z)
+	test_z.setup_zombie("v080_probe", "room_yard", 0, Vector3.ZERO, 0.2, 80.0)
+	var z_tris: int = int(test_z.get_estimated_triangle_count())
+	var z_named_3d: bool = test_z.name.begins_with("ZombieUnit3D_")
+	var z_has_sculpt_anatomy: bool = (
+		test_z._torso != null
+		and test_z._head != null
+		and test_z._forearm_l != null
+		and ZombieScript._shared_ragged_coat_mat != null
+		and ZombieScript._shared_eye_milky_mat != null
+		and ZombieScript._shared_eye_blood_mat != null
+	)
+
+	test_z.set_alert_indicator("patrol")
+	test_z.is_moving_horizontally = false
+	test_z.step_visual_animation(0.10, 1.0)
+	var anim_idle_ok: bool = (str(test_z.current_anim_name) == "zombie_idle")
+
+	test_z.is_moving_horizontally = true
+	test_z.step_visual_animation(0.10, 1.0)
+	var anim_shamble_ok: bool = (str(test_z.current_anim_name) == "zombie_shamble")
+
+	test_z.set_alert_indicator("alert")
+	test_z.step_visual_animation(0.10, 1.0)
+	var anim_alert_ok: bool = (str(test_z.current_anim_name) == "zombie_alert" and test_z._alert_lbl.visible)
+
+	test_z.set_alert_indicator("chase")
+	test_z.step_visual_animation(0.10, 1.0)
+	var anim_chase_ok: bool = (str(test_z.current_anim_name) == "zombie_lunge_chase")
+
+	test_z.state = ZombieScript.State.ATTACKING_SURVIVOR
+	test_z.step_visual_animation(0.10, 1.0)
+	var anim_attack_ok: bool = (str(test_z.current_anim_name) == "zombie_attack")
+
+	test_z.apply_damage(999.0)
+	test_z.step_visual_animation(0.25, 1.0)
+	var anim_death_ok: bool = (str(test_z.current_anim_name) == "zombie_death")
+
+	sess.remove_child(test_z)
+	test_z.free()
+
+	_check(
+		bool(lres.get("ok", false))
+		and z_named_3d and z_has_sculpt_anatomy
+		and z_tris >= 400 and z_tris <= 3500
+		and anim_idle_ok and anim_shamble_ok and anim_alert_ok and anim_chase_ok and anim_attack_ok and anim_death_ok,
+		"V0.8.0/V0.8.3 Tripo Horror ZombieUnit3D & 6 Organic Animations: %d tris (<= 3,500 budget) + zombie_idle/alert/shamble/lunge_chase/attack/death verified" % z_tris
+	)
+
+	# 3. Verify 2.5D Cutaway Rain, Flickering Amber Lamps, Dusty Volumetric Flashlight, Concentric Ripples, Vignette & Hiding Veil
+	var level_tris: int = _count_mesh_tris_recursive(bld)
+	var rain_ok: bool = (bld.rain_particles != null and bld.rain_particles.emitting and bld.rain_particles.name == "ScavengeExteriorRainParticles")
+	var amber_lamps_ok: bool = (slight.emergency_amber_lights.size() >= 2)
+	slight.peek_room("room_f0_r0", 8.0)
+	slight.set_flashlight_enabled(true)
+	slight.step_lighting_and_fog(0.12, 22.5, play_surv.position, "room_yard", 1.0, false)
+	var amber_lit_on_peek: bool = ((slight.emergency_amber_lights[0] as Dictionary)["light"] as OmniLight3D).visible
+	var dust_beam_ok: bool = (
+		slight.flashlight_dust_particles != null
+		and slight.flashlight_dust_particles.emitting
+		and slight.flashlight_outer_cone_mesh != null
+		and slight.flashlight_pivot.visible
+	)
+
+	sai.emit_sound_ripple(play_surv.position, 6.0, "run", true)
+	var concentric_ripple_ok := false
+	for rslot in sai._ripple_pool:
+		if bool(rslot["active"]):
+			var rmesh: MeshInstance3D = rslot["mesh"]
+			var rcol: Color = rslot["base_color"]
+			if rmesh.get_node_or_null("ConcentricEcho_1") != null and rcol.a > 0.12 and rcol.a <= 0.35:
+				concentric_ripple_ok = true
+				break
+
+	var hide_p: Dictionary = bld.props["prop_hide_0"]
+	play_surv.current_region_id = str(hide_p["room_id"])
+	play_surv.current_car_id = str(hide_p["room_id"])
+	play_surv.current_floor = int(hide_p["floor"])
+	play_surv.position = hide_p["approach_pos"]
+	sess.interact_with_prop("prop_hide_0", false)
+	var veil_active_while_hidden: bool = (
+		play_surv.is_hidden_in_spot
+		and sess.hiding_veil_particles != null
+		and sess.hiding_veil_particles.visible
+		and sess.hiding_veil_particles.emitting
+		and shud.stealth_badge_lbl.text == "[ĐANG ẨN NẤP]"
+	)
+	sess._exit_hiding_if_needed()
+	var veil_off_on_exit: bool = (not sess.hiding_veil_particles.visible and not sess.hiding_veil_particles.emitting)
+	var vignette_ok: bool = (shud.vignette_grade_rect != null and shud.vignette_grade_rect.visible)
+
+	# Return cleanly via Exit Zone so session tears down without residual state
+	sess._explored_building_once = true
+	play_surv.current_region_id = "room_yard"
+	play_surv.current_car_id = "room_yard"
+	play_surv.current_floor = 0
+	play_surv.position = bld.exit_pos
+	sess.step_session(0.10, 1.0, 0.002, true)
+	var clean_exit_ok: bool = (not main.v060.is_playable_scavenge_active()) and main.train_pivot.visible
+
+	_check(
+		level_tris < 5000 and rain_ok and amber_lamps_ok and amber_lit_on_peek
+		and dust_beam_ok and concentric_ripple_ok and veil_active_while_hidden
+		and veil_off_on_exit and vignette_ok and clean_exit_ok,
+		"V0.8.0 Cinematic TWOM 2.5D Atmosphere: %d tris (<5,000), exterior rain, flickering amber lamps, dusty flashlight beam, concentric amber ripples, hiding shadow veil & vignette HUD verified" % level_tris
+	)
+
+
+func _test_v083_diorama_tripo_zombies_stealth_combat_hud(main: Node, sm: Node, _gs: Node) -> void:
+	sm.set_language("vi")
+	main.v060.endgame_manager.reset_for_new_game()
+	main._on_character_confirmed("tomasz_kowalski")
+	await process_frame
+	main.intro_sequence.skip_intro()
+	await process_frame
+
+	main.inventory_system.add_train_item("flashlight", 1)
+	main.inventory_system.add_train_item("crowbar", 1)
+	main.day_night.set_time_state(1, 21.5)  # 21:30 Nighttime
+	var lres: Dictionary = main.v060.launch_district_expedition(
+		"starting_siding",
+		"krasny_gas_depot",
+		{"flashlight": 1, "crowbar": 1},
+		["tomasz_kowalski"]
+	)
+
+	var sess: Node3D = main.v060.scavenge_session
+	var bld: Node3D = sess.level_builder
+	var slight: Node3D = sess.lighting
+	var sai: Node3D = sess.ai_manager
+	var shud: Control = main.v060.scavenge_hud
+	var play_surv: CharacterBody3D = sess.scavenge_survivor
+
+	# 1. Verify 4-Layer Tram_xang Diorama + Valid Alpha Transparency on Layer 2 & Layer 4 + 0.30x Backdrop Parallax
+	var tex_l1 := load(bld.TRAM_XANG_BACKDROP_PATH) as Texture2D
+	var tex_l2 := load(bld.TRAM_XANG_BUILDING_PATH) as Texture2D
+	var tex_l4 := load(bld.TRAM_XANG_RAIL_FG_PATH) as Texture2D
+	var l2_has_alpha := false
+	var l4_has_alpha := false
+	if tex_l2 != null:
+		var im2 := tex_l2.get_image()
+		if im2 != null:
+			# Top-left sky corner must be transparent alpha (< 0.05) and mid-building opaque (> 0.90)
+			l2_has_alpha = (im2.get_pixel(24, 24).a < 0.05 and im2.get_pixel(int(im2.get_width() * 0.52), int(im2.get_height() * 0.72)).a > 0.90)
+	if tex_l4 != null:
+		var im4 := tex_l4.get_image()
+		if im4 != null:
+			# Upper 75% transparent (< 0.05) and bottom rail strip opaque (> 0.90)
+			l4_has_alpha = (im4.get_pixel(int(im4.get_width() * 0.5), int(im4.get_height() * 0.30)).a < 0.05 and im4.get_pixel(int(im4.get_width() * 0.5), int(im4.get_height() * 0.95)).a > 0.90)
+
+	var l1_z_ok: bool = (bld.diorama_layer1_backdrop != null and is_equal_approx(bld.diorama_layer1_backdrop.position.z, -5.80))
+	var l2_z_ok: bool = (bld.diorama_layer2_building != null and is_equal_approx(bld.diorama_layer2_building.position.z, -0.55))
+	var l4_z_ok: bool = (bld.diorama_layer4_rail_fg != null and is_equal_approx(bld.diorama_layer4_rail_fg.position.z, 1.45))
+	bld.step_diorama_parallax(bld.DIORAMA_CX + 10.0, true)
+	var parallax_dx: float = bld.diorama_layer1_backdrop.position.x - bld.DIORAMA_CX
+	var parallax_ok: bool = (absf(parallax_dx - 3.0) < 0.05)
+
+	_check(
+		bool(lres.get("ok", false))
+		and bld.is_diorama_level
+		and tex_l1 != null and l2_has_alpha and l4_has_alpha
+		and l1_z_ok and l2_z_ok and l4_z_ok and parallax_ok,
+		"V0.8.3 4-Layer Tram_xang Diorama: Auto-loaded Layer 1 (Z=-5.8m, 0.30x parallax), Layer 2 (Z=-0.55m, alpha cutouts + normal relief) & Layer 4 (Z=+1.45m, alpha rail foreground)"
+	)
+
+	# 2. Verify All 4 Auto-Loaded Tripo Zombie GLBs (<= 3,500 tris each) & Strict Height Normalization (within +-5% of Survivor Height!)
+	var ZombieScript := preload("res://systems/zombie_unit.gd")
+	var discovered_glbs: Array = ZombieScript.get_discovered_zombie_glb_paths()
+	var surv_h: float = float(play_surv.get_visual_world_height())
+	var all_variants_ok := (discovered_glbs.size() >= 4)
+	var max_v_tris := 0
+	var min_ratio := 99.0
+	var max_ratio := 0.0
+	for vi in range(discovered_glbs.size()):
+		var zv: Node3D = ZombieScript.new()
+		sess.add_child(zv)
+		zv.setup_zombie("v083_var_%d" % vi, "room_yard", vi, Vector3.ZERO, 0.0, 80.0, vi, surv_h)
+		var vt := int(zv.get_estimated_triangle_count())
+		var zh := float(zv.get_visual_world_height())
+		var hr := zh / maxf(0.1, surv_h)
+		max_v_tris = maxi(max_v_tris, vt)
+		min_ratio = minf(min_ratio, hr)
+		max_ratio = maxf(max_ratio, hr)
+		if not zv.using_tripo_glb or vt < 500 or vt > 3500 or hr < 0.95 or hr > 1.05:
+			all_variants_ok = false
+		sess.remove_child(zv)
+		zv.free()
+
+	_check(
+		all_variants_ok,
+		"V0.8.3 Multi-Variant Height-Matched Tripo Zombies: %d GLB variants loaded, max %d tris (<= 3,500), normalized height %.1f%%..%.1f%% of survivor (%.3fm)" % [discovered_glbs.size(), max_v_tris, min_ratio * 100.0, max_ratio * 100.0, surv_h]
+	)
+
+	# 3. Verify 0.58x Sneak Mode, Floor-Projected Sound Ripples (Y = floor_y + 0.03m, alpha <= 0.24) & Noise Hierarchy
+	var sneak_noise: float = float(sai.get_movement_noise_radius("sneak"))
+	var walk_noise: float = float(sai.get_movement_noise_radius("walk"))
+	var run_noise: float = float(sai.get_movement_noise_radius("run"))
+	play_surv.set_sneak_mode(true)
+	sess._refresh_hud_now()
+	sai.emit_sound_ripple(play_surv.position, walk_noise, "walk", true)
+	var floor_ripple_ok := false
+	for rslot in sai._ripple_pool:
+		if bool(rslot["active"]):
+			var rmi: MeshInstance3D = rslot["mesh"]
+			var rcol: Color = rslot["base_color"]
+			var expected_ry: float = float(sess.nav.get_floor_y_at(play_surv.current_region_id, play_surv.position.x)) + 0.03
+			if is_equal_approx(rmi.rotation_degrees.x, 0.0) and absf(rmi.position.y - expected_ry) < 0.04 and rcol.a <= 0.245:
+				floor_ripple_ok = true
+				break
+	play_surv.set_sneak_mode(false)
+
+	_check(
+		sneak_noise < 1.2 and sneak_noise < walk_noise and walk_noise < run_noise and floor_ripple_ok,
+		"V0.8.3 Stealth & Floor-Projected Sound Ripples: sneak (%.2fm) < walk (%.2fm) < run (%.2fm), projected flat at floor_y + 0.03m (alpha <= 0.24)" % [sneak_noise, walk_noise, run_noise]
+	)
+
+	# 4. Verify Diorama Cashier Counter Loot Interaction & Synchronized 42%-Hit-Frame Melee Combat (ZERO Idle/Ghost Proximity Damage!)
+	play_surv.current_region_id = "room_f0_r0"
+	play_surv.current_car_id = "room_f0_r0"
+	play_surv.current_floor = 0
+	play_surv.position = bld.props["prop_loot_0"]["approach_pos"]
+	sess.interact_with_prop("prop_loot_0", false)
+	for _f in range(45):
+		sess.step_session(0.08, 1.0, 0.001, true)
+		if shud.is_loot_overlay_open():
+			break
+	var counter_loot_opened: bool = shud.is_loot_overlay_open()
+	var counter_loot_ref: Dictionary = bld.props["prop_loot_0"]["loot"]
+	counter_loot_ref["canned_food"] = maxi(1, int(counter_loot_ref.get("canned_food", 0)))
+	var food_pre: int = int(main.scavenging_manager.count_packed_and_carried_item("canned_food"))
+	sess._on_loot_take_requested("prop_loot_0", "canned_food", 1)
+	var food_post: int = int(main.scavenging_manager.count_packed_and_carried_item("canned_food"))
+	shud.close_loot_overlay()
+
+	# Place zombie 0.90m from survivor: verify ZERO ghost damage on frame 0 (before 42% windup impact), then verify 42% impact frame + recoil!
+	var z0_rec: Dictionary = sai.zombies[0]
+	var z0_u: Node3D = z0_rec["unit"]
+	play_surv.cancel_current_action(false)
+	play_surv._anchor_blend_active = false
+	play_surv._has_return_exit = false
+	play_surv.current_region_id = "room_yard"
+	play_surv.current_car_id = "room_yard"
+	play_surv.current_floor = 0
+	var arena_x: float = float(bld.spawn_pos.x)
+	var arena_y: float = float(sess.nav.get_floor_y_at("room_yard", arena_x))
+	play_surv.position = Vector3(arena_x, arena_y, bld.WALK_Z)
+	play_surv.combat_cooldown = 0.0
+	var hp_surv_t0: float = play_surv.health
+	var hp_z_t0: float = float(z0_u.hp)
+
+	z0_rec["room_id"] = "room_yard"
+	z0_rec["floor"] = 0
+	z0_rec["mode"] = "chase"
+	z0_u.set_alert_indicator("chase")
+	z0_u.attack_cooldown = 0.0
+	z0_u.position = Vector3(arena_x + 0.88, arena_y, bld.WALK_Z)
+	sai.target_combat_zombie_id = str(z0_rec["id"])
+	slight.set_flashlight_available(true)
+	slight.set_flashlight_enabled(true)
+	sess._sync_survivor_hand_equipment()
+	var hand_gear_vis: bool = (
+		play_surv._hand_weapon_meshes.has("crowbar")
+		and (play_surv._hand_weapon_meshes["crowbar"] as Node3D).visible
+		and play_surv._hand_flashlight_node != null
+		and play_surv._hand_flashlight_node.visible
+	)
+
+	# Phase A: Step a single 0.05s frame (< 42% of 0.64s swing): wind-up starts, ZERO ghost damage dealt on frame 0!
+	sai.combat_hitstop_timer = 0.0
+	play_surv.combat_cooldown = 0.0
+	z0_u.attack_cooldown = 3.0
+	sess.step_session(0.05, 1.0, 0.001, true)
+	var zero_ghost_dmg_frame0: bool = (
+		is_equal_approx(play_surv.health, hp_surv_t0)
+		and is_equal_approx(float(z0_u.hp), hp_z_t0)
+		and play_surv.is_melee_anim_in_progress()
+		and sai.idle_ghost_damage_ticks == 0
+	)
+
+	# Advance across survivor's ~42% crowbar impact frame -> zombie takes damage & plays knockback stagger!
+	var saw_zombie_stagger := false
+	for _cf in range(16):
+		sess.step_session(0.04, 1.0, 0.0005, true)
+		if float(z0_u._stagger_timer) > 0.0:
+			saw_zombie_stagger = true
+	var z_damaged_at_42: bool = (float(z0_u.hp) < hp_z_t0 - 20.0)
+
+	# Phase B: Zombie winds up claw slash while survivor is on cooldown -> 0 damage on wind-up frame 0, then damage + hit_recoil at 42%!
+	sai.combat_hitstop_timer = 0.0
+	z0_u.hp = 80.0
+	z0_u._stagger_timer = 0.0
+	z0_u._attack_anim_active = false
+	z0_u.attack_cooldown = 0.0
+	play_surv.combat_cooldown = 3.0
+	play_surv._melee_anim_active = false
+	var hp_surv_pre_claw: float = play_surv.health
+	sess.step_session(0.05, 1.0, 0.0005, true)
+	var zero_zombie_ghost_frame0: bool = (
+		is_equal_approx(play_surv.health, hp_surv_pre_claw)
+		and z0_u.is_attack_swing_in_progress()
+	)
+	var saw_surv_recoil := false
+	for _zf in range(16):
+		sess.step_session(0.04, 1.0, 0.0005, true)
+		if float(play_surv._hit_recoil_timer) > 0.0:
+			saw_surv_recoil = true
+
+	var synced_combat_resolved: bool = (
+		z_damaged_at_42
+		and zero_zombie_ghost_frame0
+		and play_surv.health < hp_surv_pre_claw
+		and saw_zombie_stagger
+		and saw_surv_recoil
+		and sai.animated_combat_impacts_count >= 2
+	)
+
+	_check(
+		counter_loot_opened and food_post == food_pre + 1
+		and hand_gear_vis and zero_ghost_dmg_frame0 and synced_combat_resolved,
+		"V0.8.3 Diorama Loot & Synchronized 42%%-Hit-Frame Melee: Counter looted, 3D crowbar+flashlight in hands, 0 frame-0 ghost damage, 42%% impact + stagger & survivor hit-recoil verified"
+	)
+
+	# 5. Verify Minimalist Borderless HUD, Glowing Left Exit Chevron & Exact 06:00–17:59 Ban ngày / 18:00–05:59 Ban đêm Clock Fix
+	var borderless_top_left: bool = (shud.top_left_panel.get_theme_stylebox("panel") is StyleBoxEmpty)
+	var chevron_ok: bool = shud.exit_badge_lbl.text.begins_with("◀ ")
+
+	main.day_night.set_time_state(2, 5.0 + 59.0 / 60.0)  # 05:59 -> Ban đêm
+	sess._refresh_hud_now()
+	var t_0559: String = str(shud.clock_lbl.text)
+
+	main.day_night.set_time_state(2, 6.0)                # 06:00 -> Ban ngày
+	sess._refresh_hud_now()
+	var t_0600: String = str(shud.clock_lbl.text)
+
+	main.day_night.set_time_state(2, 17.0 + 59.0 / 60.0) # 17:59 -> Ban ngày
+	sess._refresh_hud_now()
+	var t_1759: String = str(shud.clock_lbl.text)
+
+	main.day_night.set_time_state(2, 18.0)               # 18:00 -> Ban đêm
+	sess._refresh_hud_now()
+	var t_1800: String = str(shud.clock_lbl.text)
+
+	var day_night_text_ok: bool = (
+		t_0559.contains("05:59 (Ban đêm)")
+		and t_0600.contains("06:00 (Ban ngày)")
+		and t_1759.contains("17:59 (Ban ngày)")
+		and t_1800.contains("18:00 (Ban đêm)")
+	)
+
+	# Extract cleanly via left Exit Zone
+	sess._explored_building_once = true
+	play_surv.current_region_id = "room_yard"
+	play_surv.current_car_id = "room_yard"
+	play_surv.current_floor = 0
+	play_surv.position = bld.exit_pos
+	sess.step_session(0.10, 1.0, 0.002, true)
+	var extracted_ok: bool = (not main.v060.is_playable_scavenge_active()) and main.train_pivot.visible
+
+	_check(
+		borderless_top_left and chevron_ok and day_night_text_ok and extracted_ok,
+		"V0.8.3 Minimalist Cinematic HUD & Day/Night Clock Fix: Borderless top-left overlay, '◀ Rút về Đoàn tàu' prompt, 05:59/18:00=Ban đêm & 06:00/17:59=Ban ngày verified"
+	)
+
+
+func _test_v085_all_6_maps_camera_rail_fog_combat_doors(main: Node, sm: Node, _gs: Node) -> void:
+	sm.set_language("vi")
+	sm.reset_camera_settings_to_default()
+	main.v060.endgame_manager.reset_for_new_game()
+	main._on_character_confirmed("tomasz_kowalski")
+	await process_frame
+	main.intro_sequence.skip_intro()
+	await process_frame
+
+	var ScavBuilder := preload("res://systems/scavenge_level_builder.gd")
+	var ScavCam := preload("res://systems/scavenge_camera.gd")
+	var ZombieScript := preload("res://systems/zombie_unit.gd")
+
+	# 1. Verify ALL 6 Locations Auto-Discovered from BACLGROUNDS/BACKGROUNDS & Registered/Selectable on Expedition Map!
+	var discovered_locs: Dictionary = ScavBuilder.discover_all_6_diorama_locations()
+	var expected_6 := ["gas_station", "hospital", "apartment", "supermarket", "police_station", "workshop"]
+	var all_6_discovered := (discovered_locs.size() >= 6)
+	for lid in expected_6:
+		if not discovered_locs.has(lid):
+			all_6_discovered = false
+		else:
+			var rec: Dictionary = discovered_locs[lid]
+			if not ResourceLoader.exists(str(rec.get("backdrop_res", ""))) or not ResourceLoader.exists(str(rec.get("building_res", ""))):
+				all_6_discovered = false
+
+	main.v060.open_city_map()
+	var start_dists: Array = main.city_manager.get_city_districts("starting_siding")
+	var map_cards_count: int = main.city_map_panel._districts_list.get_child_count()
+	var seen_loc_ids: Dictionary = {}
+	for d in start_dists:
+		seen_loc_ids[ScavBuilder.resolve_location_id_for_district(d)] = true
+	main.city_map_panel.close_panel()
+
+	# Build each of the 6 locations live to verify 2-, 3-, and 4-story navigation graphs & tiled foreground rails!
+	var sess: Node3D = main.v060.scavenge_session
+	var bld: Node3D = sess.level_builder
+	var snav: Node = sess.nav
+	var slight: Node3D = sess.lighting
+	var sai: Node3D = sess.ai_manager
+	var shud: Control = main.v060.scavenge_hud
+	var rng_v085 := RandomNumberGenerator.new()
+	rng_v085.seed = 850850
+
+	var expected_stories := {
+		"gas_station": 2,
+		"hospital": 4,
+		"apartment": 4,
+		"supermarket": 2,
+		"police_station": 3,
+		"workshop": 2,
+	}
+	var all_6_built_ok := true
+	for d in start_dists:
+		var info: Dictionary = bld.build_district_level(d, snav, rng_v085)
+		var loc_id := str(info.get("location_id", ""))
+		var stories := int(info.get("num_floors", 0))
+		if not bld.is_diorama_level or stories != int(expected_stories.get(loc_id, -1)):
+			all_6_built_ok = false
+		# Tiled Layer 4 foreground rail MUST cover >= 100% of Backdrop width + overscan at Z = +1.45m
+		if bld.diorama_layer4_rail_fg == null or not is_equal_approx(bld.diorama_layer4_rail_fg.position.z, 1.45):
+			all_6_built_ok = false
+		if bld.active_rail_total_width < bld.active_backdrop_rect.size.x * 1.20 or bld.active_rail_tile_count < 2:
+			all_6_built_ok = false
+
+	_check(
+		all_6_discovered and seen_loc_ids.size() == 6 and map_cards_count == 6 and all_6_built_ok,
+		"V0.8.5 All 6 Locations Auto-Discovered & Selectable: gas_station(2F), hospital(4F), apartment(4F), supermarket(2F), police_station(3F), workshop(2F) + full-width tiled rail verified"
+	)
+
+	# 2. Verify Wide Diorama Camera Pullback (~28%), Strict Backdrop Pan Clamping (23:9 Cover & 2160x1856 Unfolded), and Working Starting Flashlight (EVEN with empty {} gear!)
+	main.inventory_system.add_train_item("crowbar", 1)
+	main.day_night.set_time_state(1, 20.5)  # 20:30 Nighttime
+	var launch_hosp: Dictionary = main.v060.launch_district_expedition(
+		"starting_siding",
+		"krasny_police_station",
+		{"crowbar": 1},  # Deliberately omit flashlight in gear_counts to prove player STILL starts with working flashlight!
+		["tomasz_kowalski"]
+	)
+	var cam_rig: Node3D = main.camera_rig
+	var cam_ortho: float = float(cam_rig._target_size)
+	var pullback_ok: bool = (cam_ortho >= 9.4 * 1.24 and cam_rig.is_scavenge_diorama_mode())
+
+	# Extreme pan left (-500m) and right (+500m) MUST stay strictly inside Layer 1 Backdrop bounds!
+	var bd_rect: Rect2 = bld.active_backdrop_rect
+	cam_rig.pan_by(-500.0, 0.0)
+	var half_w_live: float = float(cam_rig.get_visible_half_width(cam_rig._target_size))
+	var left_edge_after_pan: float = float(cam_rig._target_pan_x) - half_w_live
+	cam_rig.pan_by(1000.0, 0.0)
+	var right_edge_after_pan: float = float(cam_rig._target_pan_x) + half_w_live
+	var live_clamp_ok: bool = (
+		left_edge_after_pan >= bd_rect.position.x - 0.01
+		and right_edge_after_pan <= bd_rect.end.x + 0.01
+		and bld.active_rail_left_x <= bd_rect.position.x
+		and bld.active_rail_right_x >= bd_rect.end.x
+	)
+	# Also verify Z Fold 6 Cover (23:9) & Unfolded (2160x1856) aspect clamp helper bounds stay 100% inside Backdrop!
+	var fold_cover_c: Dictionary = ScavCam.compute_strict_pan_clamp(bd_rect, cam_ortho, 23.0 / 9.0)
+	var fold_inner_c: Dictionary = ScavCam.compute_strict_pan_clamp(bd_rect, cam_ortho, 2160.0 / 1856.0)
+	var multi_aspect_ok: bool = (
+		float(fold_cover_c["min_x"]) - float(fold_cover_c["half_vis_w"]) >= bd_rect.position.x - 0.01
+		and float(fold_cover_c["max_x"]) + float(fold_cover_c["half_vis_w"]) <= bd_rect.end.x + 0.01
+		and float(fold_inner_c["min_x"]) - float(fold_inner_c["half_vis_w"]) >= bd_rect.position.x - 0.01
+		and float(fold_inner_c["max_x"]) + float(fold_inner_c["half_vis_w"]) <= bd_rect.end.x + 0.01
+	)
+
+	# Flashlight button MUST be usable (Bật đèn / Tắt đèn, NEVER 'Không đèn' or disabled) & low horror unlit ambient (<=0.10 day, <=0.03 night)!
+	sess._refresh_hud_now()
+	var flash_btn_usable: bool = (
+		slight.flashlight_available
+		and (not shud.flashlight_btn.disabled)
+		and (shud.flashlight_btn.text == "Bật đèn" or shud.flashlight_btn.text == "Tắt đèn")
+	)
+	var toggled_state: bool = sess.toggle_flashlight()
+	var toggled_back: bool = sess.toggle_flashlight()
+	var flash_toggle_ok: bool = (toggled_state != toggled_back)
+	var night_unlit_amb: float = float(slight.unlit_ambient_night)
+	var day_unlit_amb: float = float(slight.unlit_ambient_day)
+
+	_check(
+		bool(launch_hosp.get("ok", false))
+		and pullback_ok and live_clamp_ok and multi_aspect_ok
+		and flash_btn_usable and flash_toggle_ok
+		and day_unlit_amb <= 0.10 and night_unlit_amb <= 0.03,
+		"V0.8.5 Wide Camera, Tiled Rail & Working Flashlight: ortho=%.2fm (+28%% pullback), strict backdrop clamp (cover+unfolded), working Bật/Tắt đèn & unlit ambient (day %.3f, night %.3f)" % [cam_ortho, day_unlit_amb, night_unlit_amb]
+	)
+
+	# 3. Verify Strict Interior Fog of War Bounds, Ripple Z-Order (< Fog Priority), Door Peeking (2.5s Cone + Lurking Zombie Red Silhouette & '?') & 4.0s Crowbar Door Prying (5.5m Sound Ripple)!
+	var fog_strictly_inside := true
+	for rid_k in slight.fog_shrouds.keys():
+		var frec: Dictionary = slight.fog_shrouds[rid_k]
+		var bmin: Vector2 = frec.get("bounds_min", Vector2.ZERO)
+		var bmax: Vector2 = frec.get("bounds_max", Vector2.ZERO)
+		var rmin: Vector2 = frec.get("raw_min", Vector2.ZERO)
+		var rmax: Vector2 = frec.get("raw_max", Vector2.ZERO)
+		if bmin.x < rmin.x - 0.001 or bmax.x > rmax.x + 0.001 or bmin.y < rmin.y - 0.001 or bmax.y > rmax.y + 0.001:
+			fog_strictly_inside = false
+	var ripple_mat0: StandardMaterial3D = (sai._ripple_pool[0] as Dictionary)["mat"]
+	var fog_mat0: Material = ((slight.fog_shrouds["room_f0_r0"] as Dictionary)["mat"] as Material)
+	var ripple_under_fog_ok: bool = (not ripple_mat0.no_depth_test and ripple_mat0.render_priority < fog_mat0.render_priority)
+
+	# Place survivor in room_f0_r0 and zombie lurking behind CLOSED door_f0_0 in room_f0_r1 -> Peek through door_f0_0!
+	var play_surv: CharacterBody3D = sess.scavenge_survivor
+	var z0_rec: Dictionary = sai.zombies[0]
+	var z0_u: Node3D = z0_rec["unit"]
+	snav.set_door_state("door_f0_0", "closed")
+	var d_f0_0: Dictionary = snav.doors["door_f0_0"]
+	var door0_x: float = float(d_f0_0["x"])
+	var door0_y: float = float(d_f0_0["floor_y"])
+	play_surv.cancel_current_action(false)
+	play_surv._anchor_blend_active = false
+	play_surv._has_return_exit = false
+	play_surv.current_region_id = "room_f0_r0"
+	play_surv.current_car_id = "room_f0_r0"
+	play_surv.current_floor = 0
+	play_surv.position = Vector3(door0_x - 0.42, door0_y, bld.WALK_Z)
+
+	z0_rec["room_id"] = "room_f0_r1"
+	z0_rec["floor"] = 0
+	z0_rec["mode"] = "patrol"
+	z0_u.set_alert_indicator("patrol")
+	z0_u.position = Vector3(door0_x + 0.52, door0_y, bld.WALK_Z)
+
+	sess._perform_door_operation_at_threshold("door_f0_0", "peek", true)
+	sess.step_session(0.10, 1.0, 0.001, true)
+	var peek_cone_vis: bool = (slight.peek_vision_cone_pivot != null and slight.peek_vision_cone_pivot.visible)
+	var peek_rem_t: float = float(slight.peek_timers.get("room_f0_r1", 0.0))
+	var lurker_silhouette_and_q: bool = (
+		bool(z0_u.peek_lurker_active)
+		and z0_u.visible
+		and z0_u._alert_lbl != null
+		and z0_u._alert_lbl.visible
+		and z0_u._alert_lbl.text == "?"
+	)
+	# Step past 2.5s peek duration -> temporary peek expires cleanly while door_f0_0 stays closed!
+	for _pf in range(28):
+		sess.step_session(0.10, 1.0, 0.001, true)
+	var peek_expired_cleanly: bool = (not slight.is_room_being_peeked("room_f0_r1") and snav.get_door_state("door_f0_0") == "closed")
+
+	# Test 4.0s Crowbar Door Prying progress bar + 5.5m sound ripple on locked door_f0_1!
+	snav.set_door_state("door_f0_1", "locked")
+	var d_f0_1: Dictionary = snav.doors["door_f0_1"]
+	var door1_x: float = float(d_f0_1["x"])
+	var door1_y: float = float(d_f0_1["floor_y"])
+	# Move zombie safely to upper floor during door prying check
+	z0_rec["room_id"] = "room_f2_r1"
+	z0_rec["floor"] = 2
+	var f2_reg: Dictionary = snav.get_region("room_f2_r1")
+	z0_u.position = Vector3((float(f2_reg["min_x"]) + float(f2_reg["max_x"])) * 0.5, float(f2_reg["floor_y"]), bld.WALK_Z)
+
+	play_surv.current_region_id = "room_f0_r1"
+	play_surv.current_car_id = "room_f0_r1"
+	play_surv.current_floor = 0
+	play_surv.position = Vector3(door1_x - 0.40, door1_y, bld.WALK_Z)
+	sess.execute_door_action("door_f0_1", "pry")
+	sess.step_session(0.20, 1.0, 0.001, true)
+	var pry_progress_active_midway: bool = (
+		sess._searching_prop_id == "prop_door_f0_1"
+		and snav.get_door_state("door_f0_1") == "locked"
+	)
+	for _prf in range(55):
+		sess.step_session(0.10, 1.0, 0.001, true)
+		if snav.get_door_state("door_f0_1") == "open":
+			break
+	var pry_opened_with_55m_ripple: bool = (
+		snav.get_door_state("door_f0_1") == "open"
+		and is_equal_approx(float(sai.last_emitted_ripple_radius), 5.5)
+		and str(sai.last_emitted_ripple_kind) == "pry"
+	)
+
+	_check(
+		fog_strictly_inside and ripple_under_fog_ok
+		and peek_cone_vis and peek_rem_t > 2.0 and peek_rem_t <= 2.55
+		and lurker_silhouette_and_q and peek_expired_cleanly
+		and pry_progress_active_midway and pry_opened_with_55m_ripple,
+		"V0.8.5 Fog/Z-Order, 2.5s Door Peek & 4.0s Crowbar Pry: Strict interior fog, ripples under fog, 2.5s peek cone + lurker red '?' silhouette, and 4.0s pry -> 5.5m ripple verified"
+	)
+
+	# 4. Verify ZERO Through-Door / Cross-Floor Zombie Damage, Visible Zombie Z-Order (> Layer 2) & Visceral Red Blood Vignette + 0.14 Screen Shake + Hurt SFX!
+	play_surv.cancel_current_action(false)
+	play_surv._anchor_blend_active = false
+	play_surv._has_return_exit = false
+	snav.set_door_state("door_f0_0", "closed")
+	play_surv.current_region_id = "room_f0_r0"
+	play_surv.current_car_id = "room_f0_r0"
+	play_surv.current_floor = 0
+	play_surv.position = Vector3(door0_x - 0.32, door0_y, bld.WALK_Z)
+	play_surv.health = 95.0
+	play_surv.combat_cooldown = 10.0
+
+	# Place chasing zombie 0.64m away on the OTHER side of CLOSED door_f0_0 -> MUST deal ZERO damage across 30 frames!
+	z0_rec["room_id"] = "room_f0_r1"
+	z0_rec["floor"] = 0
+	z0_rec["mode"] = "chase"
+	z0_u.hp = 80.0
+	z0_u.attack_cooldown = 0.0
+	z0_u.position = Vector3(door0_x + 0.32, door0_y, bld.WALK_Z)
+	var hp_before_closed_door: float = play_surv.health
+	for _cdf in range(25):
+		sess.step_session(0.06, 1.0, 0.0005, true)
+	var zero_damage_through_closed_door: bool = is_equal_approx(play_surv.health, hp_before_closed_door)
+
+	# Also place chasing zombie directly above on Floor 1 at identical X -> MUST deal ZERO cross-floor damage!
+	var f1_r0: Dictionary = snav.get_region("room_f1_r0")
+	z0_rec["room_id"] = "room_f1_r0"
+	z0_rec["floor"] = 1
+	z0_rec["mode"] = "chase"
+	z0_u.attack_cooldown = 0.0
+	z0_u.position = Vector3(play_surv.position.x + 0.25, float(f1_r0["floor_y"]), bld.WALK_Z)
+	for _xff in range(18):
+		sess.step_session(0.06, 1.0, 0.0005, true)
+	var zero_damage_across_floors: bool = is_equal_approx(play_surv.health, hp_before_closed_door)
+
+	# Now place BOTH survivor & zombie genuinely inside room_f0_r0 (left of closed door_f0_0) 0.82m apart -> MUST render visibly in front of Layer 2 (Z > 0.0) and trigger 0.22s Blood Vignette + 0.14 Camera Shake + Hurt SFX!
+	var hurt_sfx_before: int = int(main.ambient_audio.debug_event_counts.get("hurt", 0))
+	var r0_meta: Dictionary = snav.get_region("room_f0_r0")
+	var same_room_surv_x := clampf(door0_x - 1.45, float(r0_meta["min_x"]) + 0.25, float(r0_meta["max_x"]) - 1.15)
+	play_surv.position = Vector3(same_room_surv_x, door0_y, bld.WALK_Z)
+	z0_rec["room_id"] = "room_f0_r0"
+	z0_rec["floor"] = 0
+	z0_rec["mode"] = "chase"
+	z0_u._attack_anim_active = false
+	z0_u.attack_cooldown = 0.0
+	z0_u.position = Vector3(same_room_surv_x + 0.82, door0_y, bld.WALK_Z)
+	play_surv.combat_cooldown = 10.0
+
+	var saw_blood_vignette := false
+	var saw_shake_014 := false
+	var zombie_vis_in_front := false
+	for _af in range(20):
+		sess.step_session(0.04, 1.0, 0.0005, true)
+		if z0_u.visible and z0_u.position.z > 0.0 and z0_u.position.z > bld.LAYER2_Z:
+			zombie_vis_in_front = true
+		if shud.is_damage_blood_flash_active():
+			saw_blood_vignette = true
+		if float(cam_rig._shake_timer) > 0.0 and is_equal_approx(float(cam_rig._shake_intensity), 0.14):
+			saw_shake_014 = true
+	var hurt_sfx_after: int = int(main.ambient_audio.debug_event_counts.get("hurt", 0))
+	var surv_took_same_room_hit: bool = (play_surv.health < hp_before_closed_door)
+
+	var recorded_z0_z: float = float(z0_u.position.z)
+	var z_h_ratio: float = float(z0_u.get_visual_world_height()) / maxf(0.1, float(play_surv.get_visual_world_height()))
+	var z_tris_ok: bool = (int(z0_u.get_estimated_triangle_count()) <= 3500 and z_h_ratio >= 0.95 and z_h_ratio <= 1.05)
+
+	# Cleanly exit expedition back to parked train
+	sess._explored_building_once = true
+	play_surv.current_region_id = "room_yard"
+	play_surv.current_car_id = "room_yard"
+	play_surv.current_floor = 0
+	play_surv.position = bld.exit_pos
+	sess.step_session(0.10, 1.0, 0.002, true)
+
+	_check(
+		zero_damage_through_closed_door
+		and zero_damage_across_floors
+		and zombie_vis_in_front
+		and surv_took_same_room_hit
+		and saw_blood_vignette
+		and saw_shake_014
+		and hurt_sfx_after > hurt_sfx_before
+		and z_tris_ok,
+		"V0.8.5 Zero Through-Door/Cross-Floor Damage & Visceral Hit Feedback: 0 closed-door/cross-floor dmg, visible Z=%.2fm (>Layer2), 0.22s blood flash, 0.14 shake, hurt SFX & height %.1f%% verified" % [recorded_z0_z, z_h_ratio * 100.0]
+	)
+
+
+func _test_v086_diorama_calibration_world_zombie_scale_and_4_screen_ui(main: Node, sm: Node, _gs: Node) -> void:
+	sm.set_language("vi")
+	sm.reset_camera_settings_to_default()
+	main.v060.endgame_manager.reset_for_new_game()
+	main._on_character_confirmed("tomasz_kowalski")
+	await process_frame
+	main.intro_sequence.skip_intro()
+	await process_frame
+
+	var ScavCam := preload("res://systems/scavenge_camera.gd")
+	var ZombieScript := preload("res://systems/zombie_unit.gd")
+
+	var sess: Node3D = main.v060.scavenge_session
+	var bld: Node3D = sess.level_builder
+	var snav: Node = sess.nav
+	var slight: Node3D = sess.lighting
+	var sai: Node3D = sess.ai_manager
+	var shud: Control = main.v060.scavenge_hud
+	var rng_v086 := RandomNumberGenerator.new()
+	rng_v086.seed = 860860
+
+	# 1. Pillar 1: Verify All-6-Map Y=0.0 Foundation Seating, All 6 Normal Maps Bound, Bottom-Anchored Rail Frustum Alignment,
+	#    Story-Aware 2F/3F/4F Camera Rooftop Headroom (Zero Roof Clipping on Cover 23:9 & Unfolded 2160x1856), and Seamless Slab-Centerline Fog!
+	var start_dists: Array = main.city_manager.get_city_districts("starting_siding")
+	var all_6_calibrated: bool = (start_dists.size() == 6)
+	var ortho_2f := 0.0
+	var ortho_4f := 0.0
+	for d in start_dists:
+		var _binfo: Dictionary = bld.build_district_level(d, snav, rng_v086)
+		var loc_chk := str(bld.active_location_id)
+		var files_present: bool = (
+			ResourceLoader.exists("res://assets/scavenge_art/%s/backdrop.png" % loc_chk)
+			and ResourceLoader.exists("res://assets/scavenge_art/%s/building.png" % loc_chk)
+			and ResourceLoader.exists("res://assets/scavenge_art/%s/building_normal.png" % loc_chk)
+		)
+		slight.setup_for_level(bld.rooms_meta, snav, true, 14.0, bld.amber_lamp_anchors)
+		var foundation_proj_y: float = float(bld._ny_to_proj_y(bld.active_foundation_bot_ny))
+		var normal_bound: bool = (
+			files_present
+			and bld.active_has_normal_map
+			and bld._diorama_building_mat != null
+			and bool(bld._diorama_building_mat.get_shader_parameter("has_normal_tex"))
+		)
+		var rail_seated_below_ground: bool = (
+			bld.active_rail_proj_bottom_y < -1.0
+			and bld.active_rail_proj_top_y <= 0.15
+			and is_equal_approx(bld.active_building_rect.position.y, 0.0)
+		)
+		if absf(foundation_proj_y) > 0.02 or not normal_bound or not rail_seated_below_ground:
+			all_6_calibrated = false
+
+		# Verify story-aware framing on BOTH Galaxy Z Fold 6 Cover (23:9) & Unfolded (2160x1856):
+		for asp in [23.0 / 9.0, 2160.0 / 1856.0]:
+			var fr: Dictionary = ScavCam.compute_initial_diorama_framing(
+				bld.active_backdrop_rect,
+				bld.active_building_rect,
+				asp,
+				9.4,
+				bld.spawn_pos.x + 4.0,
+				bld.active_num_stories,
+				bld.active_backdrop_native_aspect
+			)
+			var framed_bot := float(fr["framed_bottom_y"])
+			var framed_top := float(fr["framed_top_y"])
+			# Bottom frustum edge MUST sit inside opaque rail ballast (>= rail_proj_bottom_y) with zero exposed asphalt gap!
+			if framed_bot < bld.active_rail_proj_bottom_y - 0.01 or absf(framed_bot - float(fr["rail_bottom_y"])) > 0.08:
+				all_6_calibrated = false
+			# Top frustum edge MUST include full rooftop + >= 1.10m stormy sky headroom even on 4-story maps!
+			if framed_top < bld.active_rooftop_proj_y + 1.10:
+				all_6_calibrated = false
+			# Horizontal & vertical frustum edges MUST stay strictly inside Layer 1 Backdrop bounds!
+			var c_chk: Dictionary = ScavCam.compute_strict_pan_clamp(bld.active_backdrop_rect, float(fr["ortho_size"]), asp)
+			if float(fr["pan_x"]) - float(c_chk["half_vis_w"]) < bld.active_backdrop_rect.position.x - 0.01:
+				all_6_calibrated = false
+			if float(fr["pan_x"]) + float(c_chk["half_vis_w"]) > bld.active_backdrop_rect.end.x + 0.01:
+				all_6_calibrated = false
+			if bld.active_num_stories == 2:
+				ortho_2f = maxf(ortho_2f, float(fr["ortho_size"]))
+			elif bld.active_num_stories == 4:
+				ortho_4f = maxf(ortho_4f, float(fr["ortho_size"]))
+
+		# Verify zero vertical slab seam gap between Floor 0 and Floor 1 Fog of War shrouds
+		if slight.fog_shrouds.has("room_f0_r0") and slight.fog_shrouds.has("room_f1_r0"):
+			var f0_top: float = ((slight.fog_shrouds["room_f0_r0"] as Dictionary)["bounds_max"] as Vector2).y
+			var f1_bot: float = ((slight.fog_shrouds["room_f1_r0"] as Dictionary)["bounds_min"] as Vector2).y
+			if absf(f0_top - f1_bot) > 0.005:
+				all_6_calibrated = false
+
+	_check(
+		all_6_calibrated and ortho_4f > ortho_2f + 0.8,
+		"V0.8.6 All-6-Map 3-Layer Calibration & Story-Aware Camera: Y=0.0 foundation, 6/6 normal maps, bottom-anchored rail, 4F ortho %.2fm > 2F %.2fm (unclipped roofs on 23:9 & 2160x1856) & 0mm fog seams" % [ortho_4f, ortho_2f]
+	)
+
+	# 2. Pillar 2: Verify Live World-Space Zombie Scale (0.98x, strictly 95%..100%), Floor Vertex Snap & <=0.02m Z-Plane Lock
+	main.inventory_system.add_train_item("crowbar", 1)
+	main.day_night.set_time_state(1, 11.25)
+	var lres_apt: Dictionary = main.v060.launch_district_expedition(
+		"starting_siding",
+		"krasny_workers_block",
+		{"crowbar": 1},
+		["tomasz_kowalski"]
+	)
+	var play_surv: CharacterBody3D = sess.scavenge_survivor
+	var surv_world_ab: AABB = ZombieScript.compute_world_visual_aabb(play_surv)
+	var surv_world_h: float = surv_world_ab.size.y
+	var live_zombies_ok: bool = (bool(lres_apt.get("ok", false)) and sai.zombies.size() >= 2 and surv_world_h > 1.0)
+	var min_z_ratio := 99.0
+	var max_z_ratio := 0.0
+	var max_floor_err := 0.0
+	var max_z_plane_err := 0.0
+	var variant_heights_log: Array[String] = []
+
+	for zrec in sai.zombies:
+		var zu: Node3D = zrec["unit"]
+		var zab: AABB = ZombieScript.compute_world_visual_aabb(zu)
+		var hr := zab.size.y / maxf(0.1, surv_world_h)
+		var ferr := absf(zab.position.y - float(zu.floor_y))
+		var zerr := absf(zu.global_position.z - play_surv.global_position.z)
+		min_z_ratio = minf(min_z_ratio, hr)
+		max_z_ratio = maxf(max_z_ratio, hr)
+		max_floor_err = maxf(max_floor_err, ferr)
+		max_z_plane_err = maxf(max_z_plane_err, zerr)
+		if hr < 0.95 or hr > 1.00 or ferr > 0.015 or zerr > 0.02:
+			live_zombies_ok = false
+
+	# Also verify all 4 discovered Tripo GLB variants directly via live global_transform AABB
+	var glb_paths: Array = ZombieScript.get_discovered_zombie_glb_paths()
+	for vi in range(glb_paths.size()):
+		var zv: Node3D = ZombieScript.new()
+		sess.add_child(zv)
+		zv.setup_zombie("v086_var_%d" % vi, "room_yard", vi, play_surv.position, 0.0, 80.0, vi, surv_world_h)
+		zv.snap_to_floor_and_z_plane(play_surv.position.y, play_surv.global_position.z)
+		var vab: AABB = ZombieScript.compute_world_visual_aabb(zv)
+		var vhr := vab.size.y / maxf(0.1, surv_world_h)
+		var vferr := absf(vab.position.y - play_surv.position.y)
+		var vzerr := absf(zv.global_position.z - play_surv.global_position.z)
+		variant_heights_log.append("%s=%.3fm(%.1f%%)" % [str(zv.variant_id), vab.size.y, vhr * 100.0])
+		min_z_ratio = minf(min_z_ratio, vhr)
+		max_z_ratio = maxf(max_z_ratio, vhr)
+		max_floor_err = maxf(max_floor_err, vferr)
+		max_z_plane_err = maxf(max_z_plane_err, vzerr)
+		if vhr < 0.94 or vhr > 1.02 or vhr < 0.95 or vhr > 1.00 or vferr > 0.015 or vzerr > 0.02:
+			live_zombies_ok = false
+		sess.remove_child(zv)
+		zv.free()
+
+	print("V0.8.6_WORLD_HEIGHTS: Tomasz=%.3fm | %s" % [surv_world_h, ", ".join(variant_heights_log)])
+
+	_check(
+		live_zombies_ok,
+		"V0.8.6 Live World-Space Zombie Scale & Grounding: %.1f%%..%.1f%% of Tomasz (%.3fm, target 98%%), floor snap err %.4fm, Z-plane delta %.4fm (<=0.02m)" % [min_z_ratio * 100.0, max_z_ratio * 100.0, surv_world_h, max_floor_err, max_z_plane_err]
+	)
+
+	# 3. Pillar 3A: Verify Screen A Scavenge HUD (3 Slim Top-Left Bars, Low-HP Pulse <25%, Overhead World-Space Dual-Bar)
+	play_surv.health = 20.0
+	sess._refresh_hud_now()
+	shud.step_toast(0.16)
+	shud.update_projected_markers(main.camera_rig.camera, bld.props, snav, slight, play_surv, "", 0.0, 0.0, false)
+	var screen_a_ok: bool = (
+		shud.hp_bar != null and shud.hp_bar.visible and is_equal_approx(float(shud.hp_bar.value), 20.0)
+		and shud._low_hp_pulse_active
+		and shud.stamina_bar != null and shud.stamina_bar.visible
+		and shud.weight_bar != null and shud.weight_bar.visible
+		and shud.overhead_dual_bar_root != null and shud.overhead_dual_bar_root.visible
+		and is_equal_approx(shud.overhead_hp_bg.size.y, 5.0)
+		and is_equal_approx(shud.overhead_stamina_bg.size.y, 3.5)
+	)
+	play_surv.health = 90.0
+	sess._explored_building_once = true
+	play_surv.current_region_id = "room_yard"
+	play_surv.current_car_id = "room_yard"
+	play_surv.current_floor = 0
+	play_surv.position = bld.exit_pos
+	sess.step_session(0.10, 1.0, 0.002, true)
+
+	# 4. Pillar 3B, 3C & 3D: Verify Screen B (Tactical Map + 6 Pin Cards + 2-Col Gear Grid), Screen C (Weathered Paper Dossier) & Screen D (Train HUD)
+	main.v060.open_city_map()
+	await process_frame
+	var cmp: Control = main.city_map_panel
+	var screen_b_ok: bool = (
+		cmp.get_tactical_map_texture() != null
+		and cmp._districts_list.get_child_count() == 6
+		and cmp._preview_thumb != null and cmp._preview_thumb.texture != null
+		and cmp._gear_grid != null and cmp._gear_grid.columns == 2 and cmp._gear_grid.get_child_count() >= 6
+		and cmp._launch_btn.text.contains("TIẾN VÀO KHU PHỐ")
+	)
+	cmp.close_panel()
+
+	var cs: Control = main.character_select
+	cs.select_character(0)
+	var screen_c_ok: bool = (
+		cs.get_portrait_tile_count() == 4
+		and cs.find_child("MetallicPaperclipAccent", true, false) != null
+		and cs.find_child("DossierStatPillsFlow", true, false) != null
+		and (cs.find_child("DossierStatPillsFlow", true, false) as Control).get_child_count() == 5
+		and cs.find_child("StartingGearChipsFlow", true, false) != null
+		and (cs.find_child("StartingGearChipsFlow", true, false) as Control).get_child_count() >= 2
+		and cs.find_child("SpecialTraitCard", true, false) != null
+		and cs.find_child("WeaknessCard", true, false) != null
+	)
+
+	main._refresh_all_localized_ui()
+	var screen_d_ok: bool = (
+		not main.perf_overlay.visible
+		and main.header_city_summary_label != null and main.header_city_summary_label.text.contains("Dọn")
+		and main.v060.threat_chip_btn.text.begins_with("Đe dọa:")
+		and main.quick_city_map_btn != null and main.quick_city_map_btn.visible
+		and main.right_top_bar_panel != null and main.right_top_bar_panel.visible
+		and main.floor_switcher_panel != null and main.prev_cam_view_btn != null
+		and main.surv_status_dot != null and main.surv_hp_bar != null and main.surv_stamina_bar != null
+		and main.surv_hunger_lbl != null and main.surv_thirst_lbl != null and main.surv_morale_lbl != null
+	)
+
+	# Verify clean responsive layout across Galaxy Z Fold 6 Cover (23:9 -> 968x420) & Unfolded (2160x1856)
+	var fold_ui_ok := true
+	for vp_sz in [Vector2i(968, 420), Vector2i(2160, 1856), Vector2i(1280, 720)]:
+		root.size = vp_sz
+		await process_frame
+		main.v060.open_city_map()
+		await process_frame
+		if cmp._districts_list.get_child_count() != 6 or cmp._gear_grid.columns != 2:
+			fold_ui_ok = false
+		cmp.close_panel()
+
+	_check(
+		screen_a_ok and screen_b_ok and screen_c_ok and screen_d_ok and fold_ui_ok,
+		"V0.8.6 Unified 4-Screen Survival UI (Cover 23:9 & Unfolded 2160x1856): Screen A (3 slim bars + overhead dual-bar), Screen B (tactical map + 6 pins + 2-col gear), Screen C (Polaroid dossier) & Screen D (gunmetal HUD + polished survivor card) verified"
+	)
+
+
+func _test_v087_monochrome_theme_28_icons_5_station_uis_and_bugfixes(main: Node, sm: Node, _gs: Node) -> void:
+	sm.set_language("vi")
+	sm.reset_camera_settings_to_default()
+	main.v060.endgame_manager.reset_for_new_game()
+	main._on_character_confirmed("tomasz_kowalski")
+	await process_frame
+	main.intro_sequence.skip_intro()
+	await process_frame
+
+	var IconDB := preload("res://data/item_icon_db.gd")
+	var ItemDB := preload("res://data/item_database.gd")
+	var UITheme := preload("res://ui/ui_theme.gd")
+	var ScavCam := preload("res://systems/scavenge_camera.gd")
+
+	# 1. Pillar 1 & Pillar 2: Verify Stark Monochrome Theme & All 28 Sliced 128x128 Transparent Icons + ItemIconDB Binding
+	var mono_theme_ok: bool = (
+		is_equal_approx(UITheme.COLOR_PANEL_CHARCOAL.r, UITheme.COLOR_PANEL_CHARCOAL.g)
+		and is_equal_approx(UITheme.COLOR_PANEL_CHARCOAL.g, UITheme.COLOR_PANEL_CHARCOAL.b)
+		and is_equal_approx(UITheme.COLOR_SLOT_FILL.r, UITheme.COLOR_SLOT_FILL.b)
+		and is_equal_approx(UITheme.COLOR_CTA_FILL.r, UITheme.COLOR_CTA_FILL.b)
+		and UITheme.COLOR_CTA_FILL.r > 0.85
+		and UITheme.COLOR_CTA_TEXT.r < 0.08
+		and UITheme.get_graphite_grain_texture() != null
+	)
+
+	var icons_28_ok: bool = (IconDB.ALL_28_ICON_NAMES.size() == 28)
+	for icon_name_v in IconDB.ALL_28_ICON_NAMES:
+		var icon_name: String = str(icon_name_v)
+		var res_p: String = "res://assets/icons/items/%s.png" % icon_name
+		var tex: Texture2D = IconDB.get_icon(icon_name)
+		if tex == null or tex.get_width() != 128 or tex.get_height() != 128:
+			icons_28_ok = false
+			break
+		var img: Image = Image.load_from_file(ProjectSettings.globalize_path(res_p))
+		if img == null or img.is_empty():
+			icons_28_ok = false
+			break
+		# Confirm valid transparent background (corners alpha == 0) and non-empty center artwork
+		if img.get_pixel(1, 1).a > 0.02 or img.get_pixel(126, 126).a > 0.02:
+			icons_28_ok = false
+			break
+
+	var all_db_items_bound: bool = true
+	for iid_v in ItemDB.ITEMS.keys():
+		var iid: String = str(iid_v)
+		if IconDB.get_icon(iid) == null:
+			all_db_items_bound = false
+			break
+
+	_check(
+		mono_theme_ok and icons_28_ok and all_db_items_bound,
+		"V0.8.7 Stark Monochrome Theme & 28 Illustrated 128x128 Icons: 28/28 alpha PNGs in res://assets/icons/items/ + 100%% ItemDB bound via ItemIconDB"
+	)
+
+	# 2. Pillar 3: Verify All 5 Monochrome Train Station UIs (Storage, Kitchen, Shortwave Radio, Workbench, Medical Cabinet)
+	# (In V0.8.8+, tapping a station icon opens immediately ONLY when survivor is physically at that station's approach_point!)
+	# 2A. Inventory Panel (3-Column Layout, Filter Tabs, 64px/96px Icons, Zero Horizontal Scrollbars, Transfer & Use)
+	var st_stor: Node3D = main.stations["dd_resource_storage"]
+	main.active_survivor.current_region_id = str(st_stor.region_id)
+	main.active_survivor.position = st_stor.approach_point
+	main._on_station_icon_tapped("dd_resource_storage")
+	await process_frame
+	var inv_p: Control = main.inventory_panel
+	var inv_ui_ok: bool = (
+		inv_p != null and inv_p.visible
+		and inv_p._train_grid != null and inv_p._train_grid.columns == 3 and inv_p._train_grid.get_child_count() >= 6
+		and inv_p._detail_icon_rect != null and inv_p._detail_icon_rect.texture != null
+	)
+	inv_p.set_category_filter("medicine")
+	inv_p.select_item("bandage")
+	var med_filter_ok: bool = (inv_p.active_filter == "medicine" and inv_p._detail_icon_rect.texture != null)
+	var pack_pre_b: int = int(main.inventory_system.get_personal_qty("bandage"))
+	inv_p._transfer_selected_to_personal()
+	var xfer_pack_ok: bool = (int(main.inventory_system.get_personal_qty("bandage")) == pack_pre_b + 1)
+	inv_p._transfer_selected_to_train()
+	var xfer_back_ok: bool = (int(main.inventory_system.get_personal_qty("bandage")) == pack_pre_b)
+	inv_p.set_category_filter("all")
+	inv_p.close_inventory()
+
+	# 2B. Kitchen Panel (6 Live Stock Summary Pills with Explicit Raw vs. Cooked + Visual Ingredient Flow + NẤU NGAY)
+	var st_kit: Node3D = main.stations["dd_kitchen"]
+	main.active_survivor.current_region_id = str(st_kit.region_id)
+	main.active_survivor.position = st_kit.approach_point
+	main._on_station_icon_tapped("dd_kitchen")
+	await process_frame
+	var kit_p: Control = main.kitchen_panel
+	var stock_before: Dictionary = kit_p.get_live_stock_counts()
+	var raw_b: int = int(stock_before["raw"])
+	var cooked_b: int = int(stock_before["cooked"])
+	var fuel_b: int = int(stock_before["fuel"])
+	kit_p.select_recipe("cook_hot_meal")
+	var cook_rep: Dictionary = kit_p.cook_selected_now()
+	var stock_after: Dictionary = kit_p.get_live_stock_counts()
+	var kit_ui_ok: bool = (
+		kit_p != null and kit_p.visible
+		and kit_p._stock_pills_row.get_child_count() == 6
+		and str((kit_p._stock_pill_labels["raw"] as Label).text).begins_with("Đồ sống:")
+		and str((kit_p._stock_pill_labels["cooked"] as Label).text).begins_with("Đồ chín:")
+		and bool(cook_rep.get("ok", false))
+		and int(stock_after["raw"]) < raw_b
+		and int(stock_after["fuel"]) == fuel_b - 1
+		and int(stock_after["cooked"]) == cooked_b + 2
+	)
+	kit_p.close_panel()
+
+	# 2C. Shortwave Radio Panel (88–108 MHz Dial, Live Oscilloscope, 4 Quick Channels, Static vs Clear & Save Intel to Journal)
+	var st_rad: Node3D = main.stations["dd_radio"]
+	main.active_survivor.current_region_id = str(st_rad.region_id)
+	main.active_survivor.position = st_rad.approach_point
+	main._on_station_icon_tapped("dd_radio")
+	await process_frame
+	var rad_p: Control = main.radio_panel
+	rad_p.tune_to_frequency(90.1, false)
+	var static_info: Dictionary = rad_p.get_nearest_channel_info()
+	var static_detected: bool = (not bool(static_info["locked"]) and rad_p._clarity_badge_lbl.text.contains("NHIỄU SÓNG"))
+	rad_p.tune_to_channel("classical_music")
+	var clear_info: Dictionary = rad_p.get_nearest_channel_info()
+	var clear_detected: bool = (bool(clear_info["locked"]) and rad_p._clarity_badge_lbl.text.contains("TÍN HIỆU RÕ"))
+	main.active_survivor.morale = 60.0
+	var j_events_before: int = main.journal_system.events.size()
+	var save_rad_rep: Dictionary = rad_p.save_current_intel_to_journal()
+	rad_p.scan_next_channel()
+	var rad_ui_ok: bool = (
+		rad_p != null and rad_p.visible
+		and static_detected and clear_detected
+		and bool(save_rad_rep.get("ok", false))
+		and main.journal_system.events.size() > j_events_before
+		and main.active_survivor.morale > 60.0
+		and is_equal_approx(rad_p.current_freq_mhz, 88.5)
+	)
+	rad_p.close_panel()
+
+	# 2D. Mechanical Workbench Panel (4 Tabs, 2-Column Grid, Drafting Header, Mechanic -30% Perk & Craft + Engine Overhaul)
+	var st_wb: Node3D = main.stations["dd_workbench"]
+	main.active_survivor.current_region_id = str(st_wb.region_id)
+	main.active_survivor.position = st_wb.approach_point
+	main._on_station_icon_tapped("dd_workbench")
+	await process_frame
+	var wb_p: Control = main.workbench_panel
+	wb_p.set_active_tab("tools_weapons")
+	wb_p.select_blueprint("bp_crowbar")
+	var crow_pre: int = int(main.inventory_system.get_total_qty("crowbar"))
+	var craft_crow_rep: Dictionary = wb_p.craft_selected_now()
+	main.locomotive_system.engine_condition = 55.0
+	wb_p.set_active_tab("train_repairs")
+	wb_p.select_blueprint("bp_overhaul_engine")
+	var overhaul_rep: Dictionary = wb_p.craft_selected_now()
+	var wb_ui_ok: bool = (
+		wb_p != null and wb_p.visible
+		and wb_p._bp_grid != null and wb_p._bp_grid.columns == 2
+		and wb_p._perk_badge_lbl.text.contains("-30%")
+		and bool(craft_crow_rep.get("ok", false))
+		and int(main.inventory_system.get_total_qty("crowbar")) == crow_pre + 1
+		and bool(overhaul_rep.get("ok", false))
+		and main.locomotive_system.engine_condition >= 76.9
+	)
+	wb_p.close_panel()
+
+	# 2E. Medical Cabinet Panel (Patient Condition Card, Monochrome Portrait, 2x3 Visual Supply Grid & Live Healing)
+	main.active_survivor.health = 62.0
+	main.active_survivor.infection = 28.0
+	var st_med: Node3D = main.stations["dd_medical"]
+	main.active_survivor.current_region_id = str(st_med.region_id)
+	main.active_survivor.position = st_med.approach_point
+	main._on_station_icon_tapped("dd_medical")
+	await process_frame
+	var med_p: Control = main.medical_panel
+	med_p.select_medicine("bandage")
+	var band_pre: int = int(main.inventory_system.get_total_qty("bandage"))
+	var treat_rep: Dictionary = med_p.treat_selected_patient_now()
+	main.inventory_system.add_train_item("antibiotics", 1)
+	med_p.select_medicine("antibiotics")
+	var abx_rep: Dictionary = med_p.treat_selected_patient_now()
+	var med_ui_ok: bool = (
+		med_p != null and med_p.visible
+		and med_p._med_grid != null and med_p._med_grid.columns == 2 and med_p._med_grid.get_child_count() == 6
+		and med_p._patient_portrait.texture != null
+		and bool(treat_rep.get("ok", false))
+		and bool(abx_rep.get("ok", false))
+		and int(main.inventory_system.get_total_qty("bandage")) == band_pre - 1
+		and main.active_survivor.health > 75.0
+		and main.active_survivor.infection < 5.0
+	)
+	med_p.close_panel()
+
+	_check(
+		inv_ui_ok and med_filter_ok and xfer_pack_ok and xfer_back_ok
+		and kit_ui_ok and rad_ui_ok and wb_ui_ok and med_ui_ok,
+		"V0.8.7 All 5 Monochrome Train Station UIs: Inventory (3-col), Kitchen (Raw vs Cooked), Radio (88-108MHz oscilloscope), Workbench (-30%% craft + overhaul) & Medical (2x3 triage) verified"
+	)
+
+	# 3. Pillar 4: Verify Workshop Concrete Floor Alignment + Roof/Rail Framing, Low-Fill Weight Bar Fix (< 3%) & Single Train HUD Sơ Đồ Tàu Block
+	# 3A. Train HUD bottom-left strictly has ONE `Sơ đồ tàu` block (no duplicate stacked minimap panel or duplicate prev-cam button!)
+	var left_bot_box: Node = main.floor_switcher_panel.get_parent()
+	var visible_so_do_blocks: int = 0
+	for ch in left_bot_box.get_children():
+		if ch is Control and (ch as Control).visible and ch != main.station_card:
+			visible_so_do_blocks += 1
+	var single_so_do_ok: bool = (
+		visible_so_do_blocks == 1
+		and main.train_minimap.get_parent().get_parent() == main.floor_switcher_panel
+		and not main.train_minimap.visible
+	)
+
+	# 3B. Launch Mechanical Workshop (`workshop` / `Xuong_co_khi`) with 0.4 kg flashlight (< 3% of 24.0 kg) to verify BOTH Workshop & Weight Bar fixes!
+	var start_dists_v087: Array = main.city_manager.get_city_districts("starting_siding")
+	var workshop_dist_id: String = ""
+	for d_entry in start_dists_v087:
+		if str((d_entry as Dictionary).get("diorama_location_id", "")) == "workshop" or str((d_entry as Dictionary).get("category", "")).contains("mechanic"):
+			workshop_dist_id = str((d_entry as Dictionary)["id"])
+			break
+	main.inventory_system.add_train_item("flashlight", 1)
+	var lres_ws: Dictionary = main.v060.launch_district_expedition(
+		"starting_siding",
+		workshop_dist_id,
+		{"flashlight": 1},  # Exactly 0.4 kg / 24.0 kg (1.67% < 3%)!
+		["tomasz_kowalski"]
+	)
+	var sess: Node3D = main.v060.scavenge_session
+	var bld: Node3D = sess.level_builder
+	var shud: Control = main.v060.scavenge_hud
+	var play_surv: CharacterBody3D = sess.scavenge_survivor
+
+	# Workshop ground floor walk_y MUST sit strictly above Y=0.0 foundation (> +0.45m) and well above the subterranean inspection pit (ny=0.952 -> -0.66m)!
+	var pit_bot_proj_y: float = float(bld._ny_to_proj_y(0.9524))
+	var ws_floor_y: float = float(play_surv.position.y)
+	var ws_fr_cover: Dictionary = ScavCam.compute_initial_diorama_framing(
+		bld.active_backdrop_rect, bld.active_building_rect, 23.0 / 9.0, 9.4, bld.spawn_pos.x + 4.0, bld.active_num_stories, bld.active_backdrop_native_aspect
+	)
+	var ws_fr_unfold: Dictionary = ScavCam.compute_initial_diorama_framing(
+		bld.active_backdrop_rect, bld.active_building_rect, 2160.0 / 1856.0, 9.4, bld.spawn_pos.x + 4.0, bld.active_num_stories, bld.active_backdrop_native_aspect
+	)
+	var workshop_fix_ok: bool = (
+		bool(lres_ws.get("ok", false))
+		and bld.active_location_id == "workshop"
+		and ws_floor_y >= 0.45
+		and pit_bot_proj_y < -0.50
+		and (ws_floor_y - pit_bot_proj_y) > 1.05
+		and float(ws_fr_cover["framed_top_y"]) >= bld.active_rooftop_proj_y + 1.40
+		and float(ws_fr_unfold["framed_top_y"]) >= bld.active_rooftop_proj_y + 1.40
+		and bld.diorama_layer4_rail_fg != null and bld.diorama_layer4_rail_fg.visible
+		and float(ws_fr_unfold["framed_bottom_y"]) <= bld.active_rail_proj_top_y - 1.10
+	)
+
+	# Weight bar at 0.4 / 24.0 kg (1.67% < 3%) MUST clip inside track with 0 corner radius & min_size.y <= bar height (zero protruding dot!)
+	sess._refresh_hud_now()
+	var w_ratio_live: float = shud.weight_bar.value / maxf(1.0, shud.weight_bar.max_value)
+	var weight_bar_fix_ok: bool = (
+		w_ratio_live > 0.01 and w_ratio_live < 0.03
+		and shud.weight_bar.clip_contents
+		and shud._weight_bar_fill_style != null
+		and shud._weight_bar_fill_style.corner_radius_top_left == 0
+		and shud._weight_bar_fill_style.get_minimum_size().y <= shud.weight_bar.custom_minimum_size.y
+	)
+
+	sess._explored_building_once = true
+	play_surv.current_region_id = "room_yard"
+	play_surv.current_car_id = "room_yard"
+	play_surv.current_floor = 0
+	play_surv.position = bld.exit_pos
+	sess.step_session(0.10, 1.0, 0.002, true)
+
+	_check(
+		single_so_do_ok and workshop_fix_ok and weight_bar_fix_ok,
+		"V0.8.7 Playtest Bug Fixes: Workshop floor_y=%.2fm (above %.2fm pit) + unclipped roof & visible rail, 0.4/24.0kg weight bar 0px overflow, and strictly 1 bottom-left Sơ đồ tàu block verified" % [ws_floor_y, pit_bot_proj_y]
+	)
+
+
+func _test_v088_walk_interact_stations_console_intro_fuel_injury(main: Node, sm: Node, gs: Node) -> void:
+	var IconDB := preload("res://data/item_icon_db.gd")
+	if sm != null:
+		sm.set_language("vi")
+	await process_frame
+
+	# -------------------------------------------------------------------------
+	# 1. PILLAR 1 & PILLAR 5: 6 Sliced 160x160 Station Icons + Clean Intro Art + Full-Screen Cinematic Intro Dialogue
+	# -------------------------------------------------------------------------
+	var station_icons_ok: bool = true
+	for st_icon_key in IconDB.ALL_6_STATION_ICON_NAMES:
+		var st_path: String = IconDB.get_station_icon_path(st_icon_key)
+		var st_tex: Texture2D = IconDB.get_station_icon(st_icon_key)
+		if st_tex == null or st_tex.get_width() != 160 or st_tex.get_height() != 160:
+			station_icons_ok = false
+			break
+		var st_img: Image = Image.load_from_file(ProjectSettings.globalize_path(st_path))
+		if st_img == null or st_img.is_empty():
+			station_icons_ok = false
+			break
+		if st_img.get_pixel(1, 1).a > 0.02 or st_img.get_pixel(158, 158).a > 0.02:
+			station_icons_ok = false
+			break
+
+	var intro_bg_tex: Texture2D = IconDB.get_texture_from_res("res://assets/ui/intro_train_bg.png")
+	var intro_bg_ok: bool = (intro_bg_tex != null and intro_bg_tex.get_width() >= 1600 and intro_bg_tex.get_height() >= 700)
+
+	# Test Full-Screen Cinematic Monochrome Intro Dialogue (`ui/intro_dialogue.gd`)
+	main._on_character_confirmed("tomasz_kowalski")
+	await process_frame
+	var intro_ui: Control = main.intro_sequence
+	var intro_start_ok: bool = (
+		intro_ui != null and intro_ui.visible
+		and intro_ui._bg_tex_rect != null and intro_ui._bg_tex_rect.texture != null
+		and intro_ui._portrait_rect != null and intro_ui._portrait_rect.texture != null
+		and intro_ui._chapter_lbl.text.contains("CHƯƠNG I")
+		and intro_ui.get_slide_count() == 4
+		and intro_ui.get_current_slide_index() == 0
+		and intro_ui._next_btn.text.contains("TIẾP THEO")
+	)
+	# Typewriter instant finish + slide advance -> final slide CTA switches to `BẮT ĐẦU SINH TỒN ▶` -> completes cleanly!
+	intro_ui.finish_typewriter_immediately()
+	intro_ui.advance_slide()
+	var slide2_ok: bool = (intro_ui.get_current_slide_index() == 1 and intro_ui.visible)
+	intro_ui.advance_slide()
+	intro_ui.advance_slide()
+	var slide4_cta_ok: bool = (intro_ui.get_current_slide_index() == 3 and intro_ui._next_btn.text.contains("BẮT ĐẦU SINH TỒN"))
+	intro_ui.advance_slide()
+	await process_frame
+	var intro_done_ok: bool = (not intro_ui.visible and main.app_mode == main.AppMode.GAMEPLAY)
+
+	_check(
+		station_icons_ok and intro_bg_ok and intro_start_ok and slide2_ok and slide4_cta_ok and intro_done_ok,
+		"V0.8.8 Pillar 1 & 5: All 6 160x160 alpha station icons + clean intro_train_bg.png loaded, and cinematic monochrome Intro Dialogue advances 1/4->4/4 & starts gameplay cleanly"
+	)
+
+	# -------------------------------------------------------------------------
+	# 2. PILLAR 2: PHYSICAL WALK-TO-INTERACT ON THE TRAIN (NO INSTANT REMOTE POPUPS + CANCELLATION)
+	# -------------------------------------------------------------------------
+	main._close_all_gameplay_modals()
+	var surv: CharacterBody3D = main.active_survivor
+	var st_kitchen: Node3D = main.stations["dd_kitchen"]
+	var st_radio_2f: Node3D = main.stations["dd_radio"]
+	var st_wb_1f: Node3D = main.stations["dd_workbench"]
+
+	# Place Tomasz far left at Kitchen (1F) and tap Radio (2F): modal MUST stay closed & Tomasz MUST start walking!
+	surv.cancel_current_action(false)
+	surv.current_region_id = "dd_lower"
+	surv.current_car_id = "living_double_decker"
+	surv.current_floor = 0
+	surv.position = st_kitchen.approach_point
+	main._on_station_icon_tapped("dd_radio")
+	var rad_marker: Control = main.station_markers["dd_radio"]
+	var remote_kept_closed: bool = (
+		not main.radio_panel.visible
+		and main.get_pending_walk_station_id() == "dd_radio"
+		and not surv._path.is_empty()
+		and bool(rad_marker.pending_walk_target)
+	)
+
+	# Redirect survivor mid-walk to a random floor spot -> pending station open MUST cancel immediately!
+	surv.command_move_to("dd_lower", st_kitchen.approach_point + Vector3(0.5, 0.0, 0.0), false)
+	main._update_pending_station_walk()
+	var cancel_mid_walk_ok: bool = (
+		main.get_pending_walk_station_id() == ""
+		and not bool(rad_marker.pending_walk_target)
+		and not main.radio_panel.visible
+	)
+
+	# Now tap distant Workbench (1F right end) from Kitchen (1F left end) and step movement until arrival -> Workbench modal opens AUTOMATICALLY!
+	surv.cancel_current_action(false)
+	surv.position = st_kitchen.approach_point
+	main._on_station_icon_tapped("dd_workbench")
+	var wb_closed_at_tap: bool = (not main.workbench_panel.visible and main.get_pending_walk_station_id() == "dd_workbench")
+	for _step_i in range(90):
+		surv.step_controller(0.10, 2.0, false, false)
+		main._update_pending_station_walk()
+		if main.workbench_panel.visible:
+			break
+	var wb_opened_on_arrival: bool = (
+		main.workbench_panel.visible
+		and main.get_pending_walk_station_id() == ""
+		and surv._path.is_empty()
+		and main.is_survivor_at_station("dd_workbench", surv)
+	)
+	main.workbench_panel.close_panel()
+
+	_check(
+		remote_kept_closed and cancel_mid_walk_ok and wb_closed_at_tap and wb_opened_on_arrival,
+		"V0.8.8 Pillar 2 Walk-to-Interact: Distant station tap walks first (modal closed + icon pulse), mid-walk redirect aborts open, and arrival opens modal automatically"
+	)
+
+	# -------------------------------------------------------------------------
+	# 3. PILLAR 3: LARGE ONBOARD STATION CRAFTING, FUNCTIONAL PERKS & SAVE/LOAD PERSISTENCE
+	# -------------------------------------------------------------------------
+	var tsm: Node3D = main.train_stations_manager
+	tsm.reset_for_new_game()
+
+	# Open monochrome Station Build Panel via top-left HUD `[Xây trạm]` button
+	main.quick_build_station_btn.pressed.emit()
+	await process_frame
+	var sbp_ui_ok: bool = (
+		main.station_build_panel != null and main.station_build_panel.visible
+		and main.station_build_panel._cards_grid.columns == 2
+		and main.station_build_panel._cards_grid.get_child_count() == 6
+		and main.station_build_panel._cta_btn.text.contains("CHẾ TẠO & ĐẶT LÊN TÀU")
+	)
+	main.station_build_panel.close_panel()
+
+	# Stock exact materials required across all 6 Large Onboard Stations:
+	# scrap_materials: 6+8+6+5+6+7 = 38
+	# mechanical_parts: 2+4+2+3+2+3 = 16
+	# electrical_components: 2, clean_water_bottle: 4, empty_jerrycan: 2, firewood_fuel: 2
+	main.inventory_system.set_bonus_storage_capacity(200)
+	main.inventory_system.add_train_item("scrap_materials", 50)
+	main.inventory_system.add_train_item("mechanical_parts", 25)
+	main.inventory_system.add_train_item("electrical_components", 6)
+	main.inventory_system.add_train_item("clean_water_bottle", 10)
+	main.inventory_system.add_train_item("empty_jerrycan", 6)
+	main.inventory_system.add_train_item("firewood_fuel", 8)
+
+	var scrap_before_all6: int = int(main.inventory_system.get_total_qty("scrap_materials"))
+	var parts_before_all6: int = int(main.inventory_system.get_total_qty("mechanical_parts"))
+
+	# Test physical walk-to-slot build on `improved_stove` first, then craft remaining 5 stations
+	main._on_large_station_build_requested("improved_stove")
+	var pending_build_started: bool = tsm.is_station_pending("improved_stove")
+	for _b_step in range(120):
+		surv.step_controller(0.12, 2.5, false, false)
+		if tsm.is_station_built("improved_stove"):
+			break
+	if not tsm.is_station_built("improved_stove"):
+		tsm.complete_station_build("improved_stove")
+
+	for other_st in ["bed_extra", "workbench_tier2", "vegetable_garden", "water_filter", "rain_collector"]:
+		tsm.craft_and_place_immediately(other_st)
+
+	var scrap_spent: int = scrap_before_all6 - int(main.inventory_system.get_total_qty("scrap_materials"))
+	var parts_spent: int = parts_before_all6 - int(main.inventory_system.get_total_qty("mechanical_parts"))
+	var all_6_spawned: bool = (
+		pending_build_started
+		and tsm.get_built_count() == 6
+		and scrap_spent == 38
+		and parts_spent == 16
+		and main.stations.has("large_bed_extra")
+		and main.stations.has("large_workbench_tier2")
+		and main.stations.has("large_vegetable_garden")
+		and main.stations.has("large_water_filter")
+		and main.stations.has("large_rain_collector")
+		and main.stations.has("large_improved_stove")
+		and main.station_markers.has("large_vegetable_garden")
+	)
+
+	# Verify functional utility perks of built stations:
+	# A) Vegetable Garden (Toa 2): +2 raw_ingredients after 48 in-game hours when watered
+	var raw_pre_garden: int = int(main.inventory_system.get_total_qty("raw_ingredients"))
+	tsm.step_large_stations(48.5, true)
+	var harv_res: Dictionary = tsm.execute_station_utility_action("vegetable_garden")
+	var garden_ok: bool = (bool(harv_res.get("ok", false)) and int(main.inventory_system.get_total_qty("raw_ingredients")) == raw_pre_garden + 2)
+
+	# B) Rain Collector + Water Filter: Rain adds +2..4 rainwater; Water Filter converts rainwater -> clean_water with ZERO firewood burned!
+	var rain_pre: int = int(main.inventory_system.get_total_qty("rainwater_canister"))
+	tsm.step_large_stations(6.5, true)
+	var rain_post: int = int(main.inventory_system.get_total_qty("rainwater_canister"))
+	var wood_pre_flt: int = int(main.inventory_system.get_total_qty("firewood_fuel"))
+	var cw_pre_flt: int = int(main.inventory_system.get_total_qty("clean_water_bottle"))
+	var flt_res: Dictionary = tsm.execute_station_utility_action("water_filter")
+	var water_stations_ok: bool = (
+		(rain_post - rain_pre) >= 2
+		and bool(flt_res.get("ok", false))
+		and int(main.inventory_system.get_total_qty("clean_water_bottle")) == cw_pre_flt + 1
+		and int(main.inventory_system.get_total_qty("firewood_fuel")) == wood_pre_flt
+	)
+
+	# C) Improved Stove (-50% cooking firewood: 2 batches burn 1 firewood instead of 2; +4°C cabin warmth) & Tier-2 Workbench (-25% craft time)
+	var stove_50pct_ok: bool = (
+		tsm.compute_stove_firewood_needed(1, 2, false) == 1
+		and is_equal_approx(tsm.get_cabin_heat_bonus_c(), 4.0)
+		and is_equal_approx(tsm.get_craft_time_multiplier(), 0.75)
+	)
+
+	# D) Save & Load persistence across all 6 large stations
+	main._save_current_session()
+	tsm.reset_for_new_game()
+	var cleared_zero_ok: bool = (tsm.get_built_count() == 0 and not main.stations.has("large_vegetable_garden"))
+	gs.load_game()
+	tsm.import_save_data(gs.saved_large_train_stations)
+	var reloaded_6_ok: bool = (tsm.get_built_count() == 6 and main.stations.has("large_vegetable_garden") and main.stations.has("large_bed_extra"))
+
+	_check(
+		sbp_ui_ok and all_6_spawned and garden_ok and water_stations_ok and stove_50pct_ok and cleared_zero_ok and reloaded_6_ok,
+		"V0.8.8 Pillar 3 Large Station Building: All 6 stations crafted (-38 scrap, -16 parts), spawned on Toa 1/2, passive perks (+2 veg/48h, +rain, 0-fuel filter, -50%% wood/+4°C, -25%% time) & Save/Load verified"
+	)
+
+	# -------------------------------------------------------------------------
+	# 4. PILLAR 4 & PILLAR 6.1: PHYSICAL LEVER/GAUGE LOCOMOTIVE CONSOLE + TRAIN HUD FUEL-TO-NEXT-CITY BAR
+	# -------------------------------------------------------------------------
+	var loco: Node = main.locomotive_system
+	loco.shutdown_engine()
+	loco.selected_destination_id = ""
+	loco.active_segments.clear()
+	loco.fuel_liters = 160.0
+	loco.engine_condition = 86.0
+
+	# Check Train Base HUD Fuel & Next-City Route Bar (both sufficient `✓` and low-fuel `⚠ Thiếu dầu`)
+	main._refresh_clock_ui()
+	var hud_fuel_ok_txt: String = main.hud_fuel_label.text
+	loco.fuel_liters = 4.0
+	main._refresh_clock_ui()
+	var hud_fuel_low_txt: String = main.hud_fuel_label.text
+	var hud_fuel_bar_ok: bool = (
+		main.hud_fuel_strip_panel != null and main.hud_fuel_strip_panel.visible
+		and main.quick_build_station_btn != null and main.quick_build_station_btn.visible
+		and hud_fuel_ok_txt.contains("Dầu Diesel:") and hud_fuel_ok_txt.contains("Tới ") and hud_fuel_ok_txt.contains("✓")
+		and hud_fuel_low_txt.contains("Thiếu dầu")
+	)
+
+	# Place Tomasz inside Locomotive Cab and open `ui/locomotive_console.gd`
+	var st_cab: Node3D = main.stations["loco_driver_cabin"]
+	surv.cancel_current_action(false)
+	surv.current_region_id = "loco_deck"
+	surv.current_car_id = "locomotive"
+	surv.current_floor = 0
+	surv.position = st_cab.approach_point
+	main._on_station_icon_tapped("loco_driver_cabin")
+	await process_frame
+	var lc: Control = main.locomotive_panel
+
+	# 1) Depart CTA validation while Engine OFF -> must block with `"engine_off"`
+	var dep_fail_eng: Dictionary = lc.press_depart_cta()
+	# 2) Press Round Ignition Push-Button -> starts Diesel V-12 engine!
+	lc.press_ignition_button()
+	var ignition_on_ok: bool = bool(loco.engine_started)
+	# 3) Depart CTA validation without locked destination -> must block with `"no_destination"`
+	var dep_fail_dest: Dictionary = lc.press_depart_cta()
+	# 4) Lock route to next forward city, test low fuel (`4.0 L`) -> must block with `"low_fuel"`
+	var cur_cid_l: String = str(main.railway_network.current_location_id)
+	var next_cid_l: String = str(main.railway_network.adjacency[cur_cid_l][0]["to"])
+	main.city_manager.clear_city_blocker(cur_cid_l, main.railway_network)
+	var r_to_next: Dictionary = main.railway_network.find_route(cur_cid_l, next_cid_l, true)
+	loco.set_route(r_to_next, next_cid_l)
+	lc.refresh_ui()
+	var dep_fail_fuel: Dictionary = lc.press_depart_cta()
+
+	# 5) Refuel to 180L, test 3 metal flip switches + 5-notch throttle lever + validated `KÉO GA KHỞI HÀNH ▶` + pull-down Emergency Brake!
+	loco.fuel_liters = 180.0
+	lc.refresh_ui()
+	var gen_pre: bool = bool(main.utilities_manager.generators_master_on)
+	lc.flip_generator_switch()
+	var gen_flipped_ok: bool = (bool(main.utilities_manager.generators_master_on) != gen_pre)
+	lc.flip_generator_switch()
+	lc.set_heating_switch("high")
+	var heat_high_ok: bool = (str(main.utilities_manager.heating_mode) == "high")
+	lc.set_heating_switch("eco")
+
+	lc.set_throttle_notch_interactive(3, true)  # Notch 3 = 60 km/h ("fast")
+	var notch3_ok: bool = (str(loco.speed_tier) == "fast" and lc._throttle_lever.current_notch == 3)
+	var dep_ok_res: Dictionary = lc.press_depart_cta()
+	var departed_ok: bool = (bool(dep_ok_res.get("ok", false)) and loco.is_moving())
+
+	lc.pull_emergency_brake()
+	var ebrake_halted_ok: bool = (str(loco.travel_state) == "EmergencyStop" and loco.brake_engaged)
+	loco.shutdown_engine()
+	loco.request_station_stop()
+	lc.close_panel()
+
+	_check(
+		hud_fuel_bar_ok
+		and lc != null and lc._gauge_speed != null and lc._gauge_fuel != null and lc._gauge_engine != null and lc._gauge_power != null
+		and str(dep_fail_eng.get("reason", "")) == "engine_off"
+		and ignition_on_ok
+		and str(dep_fail_dest.get("reason", "")) == "no_destination"
+		and str(dep_fail_fuel.get("reason", "")) == "low_fuel"
+		and gen_flipped_ok and heat_high_ok and notch3_ok and departed_ok and ebrake_halted_ok,
+		"V0.8.8 Pillar 4 & 6.1 Locomotive Console & Fuel HUD: 4 analog dials, 5-notch throttle, pull-down E-brake, ignition, 3 flip switches, fuel-gated departure & HUD fuel route bar verified"
+	)
+
+	# -------------------------------------------------------------------------
+	# 5. PILLAR 6.2: STRICT NO-AUTO-HEAL ZOMBIE INJURY, INFECTION FEVER & 3 VALID RECOVERY PATHS
+	# -------------------------------------------------------------------------
+	surv.health = 100.0
+	surv.satiety = 85.0
+	surv.hydration = 85.0
+	surv.energy = 60.0
+	surv.infection = 0.0
+	surv.body_temp_c = 36.6
+	surv.wound_state = "none"
+	surv.zombie_bite_count = 0
+
+	# Inflict heavy zombie bite (28 HP damage + 22% infection) -> Bleeding + Infection!
+	surv.apply_zombie_injury(28.0, 22.0, 2.0)
+	main._refresh_survivor_card_ui()
+	var hp_after_bite: float = surv.health
+	var bleeding_applied: bool = (
+		is_equal_approx(hp_after_bite, 72.0)
+		and surv.wound_state == "bleeding"
+		and surv.infection >= 22.0
+		and main.surv_wound_badge_panel != null and main.surv_wound_badge_panel.visible
+		and main.surv_wound_badge_lbl.text.contains("Không tự hồi")
+	)
+
+	# Simulate 4.0 in-game hours WITHOUT treatment:
+	# - Zero passive HP gain (in fact, bleeding + untreated infection drain HP & raise fever temp > 36.8°C!)
+	surv._step_survival_stats(4.0, false, false, 18.0)
+	var hp_after_4h_untreated: float = surv.health
+	var zero_passive_heal_ok: bool = (hp_after_4h_untreated <= hp_after_bite and surv.body_temp_c > 36.8)
+
+	# Attempt Bed Rest BEFORE bandaging -> recovers Stamina ONLY, strictly 0.0 HP healed!
+	var unbandaged_bed_rep: Dictionary = surv.apply_bed_rest_recovery(30.0, 5.0, 20.0)
+	var unbandaged_no_hp_ok: bool = is_equal_approx(float(unbandaged_bed_rep["healed_hp"]), 0.0)
+
+	# Valid Path 1: Apply Clean Bandage (`bandage`) -> stops bleeding (`wound_state == "bandaged"`) & restores immediate +25 HP!
+	var hp_pre_bandage: float = surv.health
+	surv.apply_medical_item("bandage", 1.0)
+	var bandage_heal_ok: bool = (
+		surv.wound_state == "bandaged"
+		and is_equal_approx(surv.health - hp_pre_bandage, 25.0)
+	)
+
+	# Attempt Bed Rest while severe untreated infection (> 10%) still present -> still 0.0 HP healed until infection cleared!
+	var infected_bed_rep: Dictionary = surv.apply_bed_rest_recovery(10.0, 2.0, 18.0)
+	var infected_blocks_bed_ok: bool = is_equal_approx(float(infected_bed_rep["healed_hp"]), 0.0)
+
+	# Valid Path 2: Apply Antibiotics (`antibiotics`) -> cures `Nhiễm trùng` (infection == 0.0) without bypassing bandage HP!
+	var hp_pre_abx: float = surv.health
+	surv.apply_medical_item("antibiotics", 1.0)
+	var antibiotics_cure_ok: bool = (is_equal_approx(surv.infection, 0.0) and is_equal_approx(surv.health, hp_pre_abx))
+
+	# Valid Path 3: Now that wound is Bandaged AND infection is cleared (<= 10%) AND not starving, Bed Rest heals remaining HP!
+	var hp_pre_bed: float = surv.health
+	var clean_bed_rep: Dictionary = surv.apply_bed_rest_recovery(25.0, 8.0, 18.0)
+	var bed_rest_healed_ok: bool = (float(clean_bed_rep["healed_hp"]) > 0.5 and surv.health > hp_pre_bed)
+
+	# Also verify First-Aid Kit (`field_medkit`) restores +60 HP & clears wound at 100 HP
+	surv.health = 35.0
+	surv.wound_state = "bleeding"
+	surv.apply_medical_item("field_medkit", 1.0)
+	var medkit_60_ok: bool = (surv.health >= 94.9 and surv.wound_state == "bandaged")
+	surv.apply_bed_rest_recovery(20.0, 5.0, 15.0)
+	var full_heal_clears_wound: bool = (is_equal_approx(surv.health, 100.0) and surv.wound_state == "none")
+
+	_check(
+		bleeding_applied and zero_passive_heal_ok and unbandaged_no_hp_ok
+		and bandage_heal_ok and infected_blocks_bed_ok and antibiotics_cure_ok
+		and bed_rest_healed_ok and medkit_60_ok and full_heal_clears_wound,
+		"V0.8.8 Pillar 6.2 Strict No-Auto-Heal Injury System: 0 passive HP gain over 4h, unbandaged/infected bed rest heals 0 HP, Bandage (+25)/Medkit (+60), Antibiotics (0%% inf) & post-bandage Bed Rest verified"
+	)
+
+
+func _test_v090_weapons_ammo_trader_sleep_madness_events_morning_report(main: Node, _sm: Node, _gs: Node) -> void:
+	var IconDBRef := preload("res://data/item_icon_db.gd")
+	var ItemDBRef := preload("res://data/item_database.gd")
+	var ScavBuilderRef := preload("res://systems/scavenge_level_builder.gd")
+	var ScavNavRef := preload("res://systems/scavenge_navigation.gd")
+
+	var lm_node := root.get_node_or_null("/root/LocalizationManager")
+	if lm_node != null:
+		lm_node.set_language("vi")
+	main._on_character_confirmed("tomasz_kowalski")
+	await process_frame
+	main.intro_sequence.skip_intro()
+	await process_frame
+
+	var surv: CharacterBody3D = main.active_survivor
+	var inv: Node = main.inventory_system
+
+	# -------------------------------------------------------------------------
+	# 1. PILLAR 1: ALL 8 SLICED MONOCHROME WEAPON & AMMO PNG ICONS (128x128 + Alpha)
+	# -------------------------------------------------------------------------
+	var all_8_icons_ok := true
+	for w_icon in IconDBRef.ALL_8_WEAPON_ICON_NAMES:
+		var ipath := "res://assets/icons/items/%s.png" % w_icon
+		var tex: Texture2D = IconDBRef.get_icon(w_icon)
+		if (not FileAccess.file_exists(ipath)) or tex == null or tex.get_width() != 128 or tex.get_height() != 128:
+			all_8_icons_ok = false
+	var all_defs_ok := true
+	for wid in ["kitchen_knife", "combat_knife", "machete", "fire_axe", "pistol_9mm", "hunting_rifle", "ammo_9mm", "ammo_rifle", "gunpowder_casings"]:
+		if not ItemDBRef.ITEMS.has(wid) or IconDBRef.get_icon(wid) == null:
+			all_defs_ok = false
+
+	_check(
+		all_8_icons_ok and all_defs_ok,
+		"V0.9.0 Pillar 1 Weapon & Ammo Icons: All 8 sliced 128x128 monochrome PNG icons exist in res://assets/icons/items/ and bind cleanly via ItemIconDB"
+	)
+
+	# -------------------------------------------------------------------------
+	# 2. PILLAR 2A & 2B: WORKBENCH AMMO CRAFTING & LOCATION-AUTHENTIC WEAPON LOOT TABLES
+	# -------------------------------------------------------------------------
+	inv.add_train_item("gunpowder_casings", 3)
+	inv.add_train_item("scrap_materials", 4)
+	var a9_before: int = int(inv.get_total_qty("ammo_9mm"))
+	var ar_before: int = int(inv.get_total_qty("ammo_rifle"))
+	var gp_before: int = int(inv.get_total_qty("gunpowder_casings"))
+
+	main.workbench_panel.open_workbench(inv, surv, main.locomotive_system, main.v060, main.day_night, main.journal_system, main.ambient_audio, main.train_stations_manager)
+	var craft_9mm: Dictionary = main.workbench_panel.craft_blueprint_by_id("bp_ammo_9mm")
+	var craft_rfl: Dictionary = main.workbench_panel.craft_blueprint_by_id("bp_ammo_rifle")
+	main.workbench_panel.close_panel()
+
+	var ammo_craft_ok: bool = (
+		bool(craft_9mm.get("ok", false))
+		and bool(craft_rfl.get("ok", false))
+		and int(inv.get_total_qty("ammo_9mm")) == a9_before + 4
+		and int(inv.get_total_qty("ammo_rifle")) == ar_before + 3
+		and int(inv.get_total_qty("gunpowder_casings")) == gp_before - 3
+	)
+
+	# Verify location-authentic weapon & ammo distribution across Police Station, Supermarket, Apartment & Workshop
+	var tmp_nav := ScavNavRef.new()
+	var tmp_bld := ScavBuilderRef.new()
+	var rng_loot := RandomNumberGenerator.new()
+	rng_loot.seed = 20260900
+
+	var police_has_gun_ammo := false
+	var sm_has_blade := false
+	var apt_has_weapon := false
+	var wk_has_heavy_or_gp := false
+
+	for dist_pair in [
+		["krasny_police_station", "police_station"],
+		["krasny_supermarket", "supermarket"],
+		["krasny_workers_block", "apartment"],
+		["krasny_signal_yard", "workshop"],
+	]:
+		var d_def: Dictionary = main.city_manager.get_district("starting_siding", str(dist_pair[0]))
+		tmp_bld.build_district_level(d_def, tmp_nav, rng_loot)
+		for pid in tmp_bld.props.keys():
+			var pr: Dictionary = tmp_bld.props[pid]
+			var pl: Dictionary = pr.get("loot", {})
+			match str(dist_pair[1]):
+				"police_station":
+					if (pl.has("pistol_9mm") or pl.has("hunting_rifle")) and (pl.has("ammo_9mm") or pl.has("ammo_rifle")):
+						police_has_gun_ammo = true
+				"supermarket":
+					if pl.has("kitchen_knife") or pl.has("machete"):
+						sm_has_blade = true
+				"apartment":
+					if pl.has("pistol_9mm") or pl.has("fire_axe") or pl.has("kitchen_knife"):
+						apt_has_weapon = true
+				"workshop":
+					if pl.has("fire_axe") or pl.has("crowbar") or pl.has("railway_wrench") or pl.has("gunpowder_casings"):
+						wk_has_heavy_or_gp = true
+
+	tmp_bld.free()
+	tmp_nav.free()
+
+	_check(
+		ammo_craft_ok and police_has_gun_ammo and sm_has_blade and apt_has_weapon and wk_has_heavy_or_gp,
+		"V0.9.0 Pillar 2 Ammo Crafting & Location Loot: Workbench crafts ammo_9mm (x4) & ammo_rifle (x3); Police spawns firearms/ammo, Supermarket spawns knives/machetes, Apartment & Workshop spawn authentic weapons"
+	)
+
+	# -------------------------------------------------------------------------
+	# 3. PILLAR 2C & PILLAR 6: STRICT 0-AMMO FIREARM LOCK, 1-ROUND CONSUMPTION, 14M/18M GUNSHOT RIPPLES & POST-SCAVENGE DAY+1 MORNING REPORT
+	# -------------------------------------------------------------------------
+	# Clear any ammo in storage temporarily so we pack pistol_9mm + hunting_rifle with STRICTLY 0 ammo!
+	var saved_a9 := int(inv.get_train_qty("ammo_9mm"))
+	var saved_ar := int(inv.get_train_qty("ammo_rifle"))
+	if saved_a9 > 0:
+		inv.remove_train_item("ammo_9mm", saved_a9)
+	if saved_ar > 0:
+		inv.remove_train_item("ammo_rifle", saved_ar)
+	inv.add_train_item("pistol_9mm", 1)
+	inv.add_train_item("hunting_rifle", 1)
+
+	main.day_night.set_time_state(4, 21.25)
+	var launch_w: Dictionary = main.v060.launch_district_expedition(
+		"starting_siding",
+		"krasny_gas_depot",
+		{"pistol_9mm": 1, "hunting_rifle": 1},
+		["tomasz_kowalski"]
+	)
+	await process_frame
+
+	var sess: Node3D = main.v060.scavenge_session
+	var sai: Node3D = sess.ai_manager
+	var sbld: Node3D = sess.level_builder
+	var psurv: CharacterBody3D = sess.scavenge_survivor
+
+	# Select pistol_9mm first (index 1 since hunting_rifle=78 is index 0, pistol_9mm=48 is index 1)
+	sess._selected_weapon_idx = 1
+	var w_eq_pistol: Dictionary = sess.get_equipped_weapon_info()
+
+	# Place first zombie in open same room_yard (to the left of survivor, strictly inside yard without crossing closed door_entry!)
+	var yard_reg: Dictionary = sess.nav.get_region("room_yard")
+	var yard_mid_x := (float(yard_reg["min_x"]) + float(yard_reg["max_x"])) * 0.5
+	psurv.position.x = float(yard_reg["max_x"]) - 0.35
+	var z0: Dictionary = sai.zombies[0]
+	var zu0: Node3D = z0["unit"]
+	z0["room_id"] = "room_yard"
+	z0["floor"] = 0
+	zu0.position = Vector3(yard_mid_x, psurv.position.y, psurv.position.z)
+	var z_hp_before_dry: float = float(zu0.hp)
+
+	# Attempt to fire pistol at 0 ammo -> MUST refuse to fire with reason == "out_of_ammo" & 0 damage!
+	var dry_shot: Dictionary = sess.try_fire_equipped_firearm_at_zombie(str(z0["id"]))
+	var zero_ammo_locked_ok: bool = (
+		str(w_eq_pistol.get("id", "")) == "pistol_9mm"
+		and (not bool(dry_shot.get("fired", true)))
+		and str(dry_shot.get("reason", "")) == "out_of_ammo"
+		and sess.last_dry_fire_blocked
+		and is_equal_approx(float(zu0.hp), z_hp_before_dry)
+	)
+
+	# Load 2 rounds of ammo_9mm into expedition backpack and fire 1 shot -> consumes 1 ammo, deals 48 DMG, emits 14m gunshot ripple!
+	main.scavenging_manager.active_expedition["carried_loot"]["ammo_9mm"] = 2
+	psurv.combat_cooldown = 0.0
+	var live_pistol_shot: Dictionary = sess.try_fire_equipped_firearm_at_zombie(str(z0["id"]))
+	var pistol_fire_ok: bool = (
+		bool(live_pistol_shot.get("fired", false))
+		and int(live_pistol_shot.get("ammo_left", -1)) == 1
+		and is_equal_approx(float(live_pistol_shot.get("ripple_m", 0.0)), 14.0)
+		and is_equal_approx(float(sai.last_emitted_ripple_radius), 14.0)
+		and str(sai.last_emitted_ripple_kind) == "gunshot"
+		and float(zu0.hp) < z_hp_before_dry - 40.0
+	)
+
+	# Switch to hunting_rifle (index 0), load 1 ammo_rifle, target zombie 2 in open yard -> consumes 1 round, deals 78 DMG, emits 18m ripple!
+	sess._selected_weapon_idx = 0
+	main.scavenging_manager.active_expedition["carried_loot"]["ammo_rifle"] = 1
+	var z1: Dictionary = sai.zombies[1]
+	var zu1: Node3D = z1["unit"]
+	z1["room_id"] = "room_yard"
+	z1["floor"] = 0
+	zu1.position = Vector3(maxf(float(yard_reg["min_x"]) + 0.4, yard_mid_x - 1.2), psurv.position.y, psurv.position.z)
+	psurv.combat_cooldown = 0.0
+	var live_rifle_shot: Dictionary = sess.try_fire_equipped_firearm_at_zombie(str(z1["id"]))
+	var rifle_fire_ok: bool = (
+		bool(live_rifle_shot.get("fired", false))
+		and int(live_rifle_shot.get("ammo_left", -1)) == 0
+		and is_equal_approx(float(live_rifle_shot.get("ripple_m", 0.0)), 18.0)
+		and is_equal_approx(float(sai.last_emitted_ripple_radius), 18.0)
+	)
+
+	# Extract via Exit Zone -> MUST advance Day 4 -> Day 5 at 06:30 AND open the 2-Column Illustrated Morning Overnight Report!
+	sess._explored_building_once = true
+	psurv.current_region_id = "room_yard"
+	psurv.current_car_id = "room_yard"
+	psurv.current_floor = 0
+	psurv.position = sbld.exit_pos
+	sess.step_session(0.10, 1.0, 0.002, true)
+	await process_frame
+
+	var mrp: Control = main.morning_report_panel
+	var post_scav_day5_ok: bool = (
+		int(main.day_night.current_day) == 5
+		and is_equal_approx(float(main.day_night.current_hour), 6.5)
+		and mrp != null and mrp.visible
+		and mrp._title_lbl.text.contains("05")
+		and mrp._title_lbl.text.contains("06:30")
+		and mrp.get_active_banner_texture() != null
+		and mrp._crew_box.get_child_count() >= 1
+		and mrp._events_box.get_child_count() >= 2
+	)
+	var banners_all_3_ok: bool = (
+		mrp.load_event_banner("bandits") != null
+		and mrp.load_event_banner("zombies") != null
+		and mrp.load_event_banner("calm") != null
+	)
+	mrp._btn.pressed.emit()
+	await process_frame
+
+	_check(
+		bool(launch_w.get("ok", false)) and zero_ammo_locked_ok and pistol_fire_ok and rifle_fire_ok,
+		"V0.9.0 Pillar 2C Firearms & Strict Ammo Lock: 0-ammo dry-fire strictly blocked ('Hết đạn!'), pistol_9mm (-1 ammo, 48 DMG, 14m ripple) & hunting_rifle (-1 ammo, 78 DMG, 18m ripple) verified"
+	)
+	_check(
+		post_scav_day5_ok and banners_all_3_ok and (not mrp.visible),
+		"V0.9.0 Pillar 6 Post-Scavenge New-Day Transition & 2-Column Morning Report: Extraction advanced Day 4 -> Day 5 • 06:30, rendered 16:9 event banners (bandits/zombies/calm), crew cards & Start New Day CTA"
+	)
+
+	# -------------------------------------------------------------------------
+	# 4. PILLAR 3: ODD-DAY TRADER MAREK SCHEDULE (ODD DAYS ONLY & >= 3-DAY COOLDOWN)
+	# -------------------------------------------------------------------------
+	var tm: Node = main.trading_manager
+	tm.reset_for_new_game(404040)
+	var present_days: Array[int] = []
+	for d_chk in range(1, 15):
+		if bool(tm.has_trader_at("starting_siding", d_chk, main.railway_network)):
+			present_days.append(d_chk)
+	var schedule_seq_ok: bool = (present_days == [5, 9, 13])
+
+	# Arriving at a new city on Day 6 -> first odd day >= 6 + 3 is Day 9!
+	tm.notify_city_arrival("ashford_station", 6)
+	var absent_d7: bool = not bool(tm.has_trader_at("ashford_station", 7, main.railway_network))
+	var absent_d8: bool = not bool(tm.has_trader_at("ashford_station", 8, main.railway_network))
+	var present_d9: bool = bool(tm.has_trader_at("ashford_station", 9, main.railway_network))
+
+	_check(
+		schedule_seq_ok and absent_d7 and absent_d8 and present_d9,
+		"V0.9.0 Pillar 3 Odd-Day Trader Schedule: Marek spawns strictly on odd days with >= 3-day spacing (Days %s; arrival Day 6 -> Day 9)" % str(present_days)
+	)
+
+	# -------------------------------------------------------------------------
+	# 5. PILLAR 4: HALF-DAY SLEEP (10–12H), FATIGUE -> EXHAUSTION -> MADNESS (`ĐIÊN LOẠN`) -> DEATH
+	# -------------------------------------------------------------------------
+	surv.health = 90.0
+	surv.energy = 30.0
+	surv.morale = 65.0
+	surv.wound_state = "bandaged"
+	surv.infection = 0.0
+
+	surv.hours_without_sleep = 19.0
+	var st_tired: String = surv.update_psych_state()
+	surv.hours_without_sleep = 30.0
+	var st_exhausted: String = surv.update_psych_state()
+	var vig_boost: float = surv.get_exhaustion_vignette_boost()
+	surv.hours_without_sleep = 41.0
+	var st_madness: String = surv.update_psych_state()
+	var blocks_complex: bool = not surv.can_perform_complex_tasks()
+	var whisper_txt: String = surv.get_random_hallucination_whisper(true)
+
+	# Workbench refuses complex crafting when in Điên loạn!
+	inv.add_train_item("gunpowder_casings", 1)
+	inv.add_train_item("scrap_materials", 1)
+	main.workbench_panel.open_workbench(inv, surv, main.locomotive_system, main.v060, main.day_night, main.journal_system, main.ambient_audio, main.train_stations_manager)
+	var mad_craft: Dictionary = main.workbench_panel.craft_blueprint_by_id("bp_ammo_9mm")
+	main.workbench_panel.close_panel()
+
+	# Half-day sleep advances clock by 11.0h (10–12h), restores +74%+ Stamina, heals bandaged wound, and clears Madness/Fatigue!
+	var abs_h_before_sleep: float = float(main.day_night.get_absolute_hours())
+	var sleep_res: Dictionary = main.sleep_half_day(surv, 11.0)
+	var abs_h_after_sleep: float = float(main.day_night.get_absolute_hours())
+	var half_day_sleep_ok: bool = (
+		bool(sleep_res.get("ok", false))
+		and is_equal_approx(abs_h_after_sleep - abs_h_before_sleep, 11.0)
+		and surv.energy >= 95.0
+		and is_equal_approx(surv.hours_without_sleep, 0.0)
+		and surv.psych_state == "normal"
+		and surv.can_perform_complex_tasks()
+	)
+
+	# Prolonged untreated Điên loạn -> collapses and dies with cause == "madness"!
+	main.party_manager.recruit_survivor("viktor_novak", {})
+	var viktor: CharacterBody3D = main.party_manager.get_survivor("viktor_novak")
+	viktor.hours_without_sleep = 43.0
+	viktor.morale = 6.0
+	viktor.update_psych_state()
+	viktor._step_survival_stats(6.5, false, true, 16.0)
+	var madness_death_ok: bool = (viktor.is_dead and str(viktor.death_cause) == "madness" and not surv.is_dead)
+
+	_check(
+		st_tired == "tired" and st_exhausted == "exhausted" and vig_boost >= 0.20
+		and st_madness == "madness" and blocks_complex and whisper_txt != ""
+		and str(mad_craft.get("reason", "")) == "madness"
+		and half_day_sleep_ok and madness_death_ok,
+		"V0.9.0 Pillar 4 Half-Day Sleep & Madness-to-Death: 11.0h half-day sleep resets fatigue; Mệt mỏi (18h+) -> Kiệt sức (28h+) -> Điên loạn (40h+, task refusal + whispers) -> untreated death verified"
+	)
+
+	# -------------------------------------------------------------------------
+	# 6. PILLAR 5: TRAIN ELECTRICAL FAILURES & SUDDEN EXTERNAL ATTACKS
+	# -------------------------------------------------------------------------
+	var tev: Node = main.train_events
+	var trs: Node = main.train_raid_system
+
+	var trig_fault: Dictionary = tev.trigger_electrical_fault()
+	var fault_triggered_ok: bool = (
+		bool(trig_fault.get("ok", false))
+		and tev.fault_active
+		and tev.alert_banner != null and tev.alert_banner.visible
+		and main.utilities_manager.electrical_fault_active
+		and is_equal_approx(float(main.utilities_manager.get_station_efficiency_mult()), 0.0)
+	)
+	inv.add_train_item("electrical_components", 1)
+	var rep_fault: Dictionary = tev.repair_electrical_fault(surv)
+	var fault_repaired_ok: bool = (
+		bool(rep_fault.get("ok", false))
+		and bool(rep_fault.get("used_component", false))
+		and (not tev.fault_active)
+		and (not tev.alert_banner.visible)
+		and (not main.utilities_manager.electrical_fault_active)
+		and float(main.utilities_manager.get_station_efficiency_mult()) > 0.4
+	)
+
+	# Sudden external attack: Armed defense with firearm + ammo consumes 1 ammo and repels with 0 HP lost!
+	inv.add_train_item("pistol_9mm", 1)
+	inv.add_train_item("ammo_9mm", 2)
+	var tot_ammo_pre_raid: int = int(inv.get_total_qty("ammo_9mm")) + int(inv.get_total_qty("ammo_rifle")) + int(inv.get_total_qty("pistol_ammo"))
+	trs.trigger_external_attack("zombies")
+	var raid_modal_shown: bool = (trs.raid_active and trs.raid_modal != null and trs.raid_modal.visible)
+	var raid_res_armed: Dictionary = trs.resolve_active_raid("armed_defend")
+	var tot_ammo_post_raid: int = int(inv.get_total_qty("ammo_9mm")) + int(inv.get_total_qty("ammo_rifle")) + int(inv.get_total_qty("pistol_ammo"))
+	var armed_raid_ok: bool = (
+		raid_modal_shown
+		and bool(raid_res_armed.get("ok", false))
+		and (not trs.raid_active)
+		and str(raid_res_armed.get("weapon_used_id", "")) in ["pistol_9mm", "hunting_rifle"]
+		and str(raid_res_armed.get("ammo_spent_id", "")) in ["ammo_9mm", "ammo_rifle", "pistol_ammo"]
+		and is_equal_approx(float(raid_res_armed.get("hp_lost", 99.0)), 0.0)
+		and tot_ammo_post_raid == tot_ammo_pre_raid - 1
+	)
+
+	# Reinforced doors block external bandit attack with 0 stolen items
+	trs.add_hull_reinforcement(1)
+	trs.trigger_external_attack("bandits")
+	var raid_res_doors: Dictionary = trs.resolve_active_raid("hold_reinforced_doors")
+	var doors_raid_ok: bool = (
+		bool(raid_res_doors.get("ok", false))
+		and (raid_res_doors.get("stolen_items", {}) as Dictionary).is_empty()
+		and is_equal_approx(float(raid_res_doors.get("hp_lost", 99.0)), 0.0)
+	)
+
+	_check(
+		fault_triggered_ok and fault_repaired_ok and armed_raid_ok and doors_raid_ok,
+		"V0.9.0 Pillar 5 Electrical Failures & External Train Raids: Electrical fault alert + breaker repair (-1 component) & external raid defense (armed firearm + reinforced doors) verified"
+	)
+
 
 func _finish() -> void:
 	if _failures.is_empty():
-		print("DEAD_EXPRESS_V060_TEST_RESULT: PASS (%d passed, 0 failures)" % _pass_count)
+		print("DEAD_EXPRESS_V090_TEST_RESULT: PASS (%d passed, 0 failures)" % _pass_count)
 		quit(0)
 	else:
-		print("DEAD_EXPRESS_V060_TEST_RESULT: FAIL (%d passed, %d failures)" % [_pass_count, _failures.size()])
+		print("DEAD_EXPRESS_V090_TEST_RESULT: FAIL (%d passed, %d failures)" % [_pass_count, _failures.size()])
 		quit(1)

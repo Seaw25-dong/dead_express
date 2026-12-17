@@ -20,16 +20,18 @@ extends RefCounted
 #   and sit/lie/work states to eliminate unwanted intermediate "idle" pops.
 
 const STATES := [
-	"idle", "idle_glance", "exhausted_idle",
-	"walk", "run", "tired_walk", "sad_walk", "injured_walk", "turn",
+	"idle", "idle_glance", "exhausted_idle", "sneak_idle",
+	"walk", "run", "sneak_walk", "tired_walk", "sad_walk", "injured_walk", "turn",
 	"walk_upstairs", "walk_downstairs", "stair_climb",
 	"sit_down", "seated_idle", "sit", "stand_up",
 	"lie_down", "sleep", "get_up",
 	"eat", "drink", "cook", "repair", "radio", "interact",
 	"storage_reach", "medical_treat", "refuel", "electrical_check", "loco_operate",
+	"melee_swing", "melee_punch", "hit_recoil",
 ]
 
-const LOCO_STATES := ["walk", "run", "tired_walk", "sad_walk", "injured_walk"]
+const LOCO_STATES := ["walk", "run", "sneak_walk", "tired_walk", "sad_walk", "injured_walk"]
+const COMBAT_STATES := ["melee_swing", "melee_punch", "hit_recoil"]
 const STAIR_STATES := ["walk_upstairs", "walk_downstairs", "stair_climb"]
 const WORK_STATES := [
 	"eat", "drink", "cook", "repair", "radio", "interact",
@@ -55,12 +57,18 @@ static func attach_animation_system(rig_root: Node3D, skeleton: Skeleton3D, even
 	lib.add_animation("idle", _make_idle(skel_rel_path, hips_rest, false, false))
 	lib.add_animation("idle_glance", _make_idle(skel_rel_path, hips_rest, false, true))
 	lib.add_animation("exhausted_idle", _make_idle(skel_rel_path, hips_rest, true, false))
+	lib.add_animation("sneak_idle", _make_sneak_idle(skel_rel_path, hips_rest))
 
-	# 2. 8-Phase Biomechanical Locomotion Clips (Cubic, Counter-Motion, Survival States, Stairs)
+	# 2. 8-Phase Biomechanical Locomotion Clips (Cubic, Counter-Motion, Survival States, Sneak, Stairs)
 	lib.add_animation("walk", _make_locomotion(skel_rel_path, recv_path, hips_rest, {
 		"dur": 0.92, "leg_amp": 0.44, "knee_amp": 0.62, "arm_amp": 0.34, "elbow_flex": -0.32,
 		"forward_lean": 0.045, "hip_bob": 0.022, "lat_shift": 0.015, "hip_yaw": 0.085, "hip_roll": 0.030,
 		"head_pitch": -0.02, "arm_droop": 0.0, "mode": "walk",
+	}))
+	lib.add_animation("sneak_walk", _make_locomotion(skel_rel_path, recv_path, hips_rest, {
+		"dur": 1.08, "leg_amp": 0.36, "knee_amp": 0.74, "arm_amp": 0.14, "elbow_flex": -0.78,
+		"forward_lean": 0.28, "hip_bob": 0.014, "lat_shift": 0.014, "hip_yaw": 0.060, "hip_roll": 0.025,
+		"head_pitch": -0.18, "arm_droop": -0.34, "mode": "sneak",
 	}))
 	lib.add_animation("run", _make_locomotion(skel_rel_path, recv_path, hips_rest, {
 		"dur": 0.56, "leg_amp": 0.72, "knee_amp": 0.96, "arm_amp": 0.66, "elbow_flex": -0.92,
@@ -123,6 +131,11 @@ static func attach_animation_system(rig_root: Node3D, skeleton: Skeleton3D, even
 	lib.add_animation("electrical_check", _make_electrical_work(skel_rel_path, hips_rest))
 	lib.add_animation("loco_operate", _make_loco_operate(skel_rel_path, hips_rest))
 
+	# 5b. V0.8.3 Synchronized Melee Combat & Hit-Recoil Clips (~42% impact frame!)
+	lib.add_animation("melee_swing", _make_melee_attack(skel_rel_path, hips_rest, true))
+	lib.add_animation("melee_punch", _make_melee_attack(skel_rel_path, hips_rest, false))
+	lib.add_animation("hit_recoil", _make_hit_recoil(skel_rel_path, hips_rest))
+
 	anim_player.add_animation_library("", lib)
 
 	# 6. Build StateMachine with Direct Transitions (ZERO unwanted intermediate "idle" pops!)
@@ -141,16 +154,27 @@ static func attach_animation_system(rig_root: Node3D, skeleton: Skeleton3D, even
 		_add_sm_transition(sm, added_edges, "idle", st, 0.16)
 		_add_sm_transition(sm, added_edges, st, "idle", 0.18)
 
-	# Idle variants <-> locomotion & sit/lie/work
-	for idv in ["idle_glance", "exhausted_idle"]:
+	# Idle variants <-> locomotion & sit/lie/work/combat
+	for idv in ["idle_glance", "exhausted_idle", "sneak_idle"]:
 		for loc in LOCO_STATES:
-			_add_sm_transition(sm, added_edges, idv, loc, 0.15)
-			_add_sm_transition(sm, added_edges, loc, idv, 0.18)
+			_add_sm_transition(sm, added_edges, idv, loc, 0.14)
+			_add_sm_transition(sm, added_edges, loc, idv, 0.16)
 		_add_sm_transition(sm, added_edges, idv, "turn", 0.12)
 		_add_sm_transition(sm, added_edges, idv, "sit_down", 0.18)
 		_add_sm_transition(sm, added_edges, idv, "lie_down", 0.18)
 		for wk in WORK_STATES:
 			_add_sm_transition(sm, added_edges, idv, wk, 0.16)
+		for cb in COMBAT_STATES:
+			_add_sm_transition(sm, added_edges, idv, cb, 0.08)
+			_add_sm_transition(sm, added_edges, cb, idv, 0.12)
+
+	for cb_a in COMBAT_STATES:
+		for loc_c in LOCO_STATES:
+			_add_sm_transition(sm, added_edges, loc_c, cb_a, 0.08)
+			_add_sm_transition(sm, added_edges, cb_a, loc_c, 0.12)
+		for cb_b in COMBAT_STATES:
+			if cb_a != cb_b:
+				_add_sm_transition(sm, added_edges, cb_a, cb_b, 0.07)
 
 	# Locomotion <-> Locomotion (walk / run / tired_walk / sad_walk / injured_walk)
 	for a_loc in LOCO_STATES:
@@ -392,8 +416,9 @@ static func _make_locomotion(sp: String, recv_path: String, hips_rest: Vector3, 
 	var is_run := (mode == "run")
 	var is_sad := (mode == "sad")
 	var is_tired := (mode == "tired")
+	var is_sneak := (mode == "sneak")
 	var r_mult := 0.54 if is_injured else 1.0
-	var slump_drop := -0.025 if (is_tired or is_sad) else (-0.032 if is_injured else 0.0)
+	var slump_drop := -0.095 if is_sneak else (-0.025 if (is_tired or is_sad) else (-0.032 if is_injured else 0.0))
 	var inj_lat_bias := 0.024 if is_injured else 0.0
 
 	# 1. HIPS: Two vertical loading dips per stride + lateral weight shift onto planted foot + pelvic yaw/roll
@@ -458,9 +483,9 @@ static func _make_locomotion(sp: String, recv_path: String, hips_rest: Vector3, 
 	])
 
 	# 4. LEGS (8-phase hip/knee/ankle cycle with planted stance cushion & crisp swing clearance)
-	var lift_bias := -0.28 if is_upstairs else (0.04 if is_downstairs else 0.0)
-	var stance_knee := 0.38 if is_downstairs else (0.28 if is_upstairs else (0.24 if is_run else 0.17))
-	var impact_knee := 0.14 if not is_downstairs else 0.36
+	var lift_bias := -0.28 if is_upstairs else (-0.12 if is_sneak else (0.04 if is_downstairs else 0.0))
+	var stance_knee := 0.44 if is_sneak else (0.38 if is_downstairs else (0.28 if is_upstairs else (0.24 if is_run else 0.17)))
+	var impact_knee := 0.34 if is_sneak else (0.14 if not is_downstairs else 0.36)
 	var back_ext := 0.42 if is_upstairs else (0.58 if is_downstairs else 0.84)
 
 	# Left Leg (heel strike at t0, loading at t1, mid-stance at t2, toe-off at t4, swing peak at t6)
@@ -887,4 +912,141 @@ static func _make_loco_operate(sp: String, hips_rest: Vector3) -> Animation:
 	_add_rot_track(a, sp, "UpperArmL", [[0.0, Vector3(-0.66, 0.0, -ARM_RELAX_Z * 0.60)], [h, Vector3(-0.56, 0.0, -ARM_RELAX_Z * 0.60)], [1.75, Vector3(-0.66, 0.0, -ARM_RELAX_Z * 0.60)]])
 	_add_rot_track(a, sp, "LowerArmL", [[0.0, Vector3(-0.44, 0.0, 0.0)], [1.75, Vector3(-0.44, 0.0, 0.0)]])
 	_set_standing_legs(a, sp, 1.75, 0.04)
+	return a
+
+
+static func _make_sneak_idle(sp: String, hips_rest: Vector3) -> Animation:
+	var a := Animation.new()
+	a.length = 2.60
+	a.loop_mode = Animation.LOOP_LINEAR
+	var h := 1.30
+	var crouch := hips_rest - Vector3(0.0, 0.105, 0.0)
+	_add_pos_track(a, sp, "Hips", [[0.0, crouch], [h, crouch - Vector3(0.0, 0.012, 0.0)], [2.60, crouch]])
+	_add_rot_track(a, sp, "Hips", [[0.0, Vector3(0.08, -0.04, 0.0)], [h, Vector3(0.09, 0.04, 0.0)], [2.60, Vector3(0.08, -0.04, 0.0)]])
+	_add_rot_track(a, sp, "Spine", [[0.0, Vector3(0.26, 0.02, 0.0)], [h, Vector3(0.29, -0.02, 0.0)], [2.60, Vector3(0.26, 0.02, 0.0)]])
+	_add_rot_track(a, sp, "Chest", [[0.0, Vector3(0.14, 0.02, 0.0)], [h, Vector3(0.16, -0.02, 0.0)], [2.60, Vector3(0.14, 0.02, 0.0)]])
+	_add_rot_track(a, sp, "Head", [[0.0, Vector3(-0.22, -0.06, 0.0)], [h, Vector3(-0.20, 0.06, 0.0)], [2.60, Vector3(-0.22, -0.06, 0.0)]])
+	# Left arm holds flashlight low forward; right arm holds weapon ready at hip/ribs
+	_add_rot_track(a, sp, "UpperArmL", [[0.0, Vector3(-0.56, 0.0, -ARM_RELAX_Z * 0.55)], [h, Vector3(-0.60, 0.0, -ARM_RELAX_Z * 0.55)], [2.60, Vector3(-0.56, 0.0, -ARM_RELAX_Z * 0.55)]])
+	_add_rot_track(a, sp, "LowerArmL", [[0.0, Vector3(-0.78, 0.0, 0.0)], [2.60, Vector3(-0.78, 0.0, 0.0)]])
+	_add_rot_track(a, sp, "UpperArmR", [[0.0, Vector3(-0.42, 0.0, ARM_RELAX_Z * 0.55)], [h, Vector3(-0.46, 0.0, ARM_RELAX_Z * 0.55)], [2.60, Vector3(-0.42, 0.0, ARM_RELAX_Z * 0.55)]])
+	_add_rot_track(a, sp, "LowerArmR", [[0.0, Vector3(-0.84, 0.0, 0.0)], [2.60, Vector3(-0.84, 0.0, 0.0)]])
+	_set_standing_legs(a, sp, 2.60, 0.24)
+	return a
+
+
+static func _make_melee_attack(sp: String, hips_rest: Vector3, armed: bool) -> Animation:
+	var dur := 0.64 if armed else 0.54
+	var a := Animation.new()
+	a.length = dur
+	a.loop_mode = Animation.LOOP_NONE
+	var t_wind := dur * 0.26
+	var t_hit := dur * 0.42   # Exact ~42% synchronized hit-frame!
+	var t_follow := dur * 0.62
+
+	_add_pos_track(a, sp, "Hips", [
+		[0.0, hips_rest],
+		[t_wind, hips_rest + Vector3(0.0, -0.04, -0.05)],
+		[t_hit, hips_rest + Vector3(0.0, -0.07, 0.14)],
+		[t_follow, hips_rest + Vector3(0.0, -0.05, 0.08)],
+		[dur, hips_rest],
+	])
+	_add_rot_track(a, sp, "Hips", [
+		[0.0, Vector3.ZERO],
+		[t_wind, Vector3(-0.06, -0.26, 0.0)],
+		[t_hit, Vector3(0.14, 0.24, 0.0)],
+		[dur, Vector3.ZERO],
+	])
+	_add_rot_track(a, sp, "Spine", [
+		[0.0, Vector3(0.08, 0.0, 0.0)],
+		[t_wind, Vector3(-0.14, -0.24, 0.0)],
+		[t_hit, Vector3(0.32, 0.22, 0.0)],
+		[t_follow, Vector3(0.24, 0.12, 0.0)],
+		[dur, Vector3(0.08, 0.0, 0.0)],
+	])
+	_add_rot_track(a, sp, "Chest", [
+		[0.0, Vector3(0.04, 0.0, 0.0)],
+		[t_wind, Vector3(-0.10, -0.22, 0.0)],
+		[t_hit, Vector3(0.22, 0.26, 0.0)],
+		[dur, Vector3(0.04, 0.0, 0.0)],
+	])
+	_add_rot_track(a, sp, "Head", [
+		[0.0, Vector3(0.0, 0.0, 0.0)],
+		[t_wind, Vector3(0.06, 0.18, 0.0)],
+		[t_hit, Vector3(-0.16, -0.14, 0.0)],
+		[dur, Vector3(0.0, 0.0, 0.0)],
+	])
+	if armed:
+		# Heavy overhead/diagonal crowbar or railway wrench swing -> impact at 42%
+		_add_rot_track(a, sp, "UpperArmR", [
+			[0.0, Vector3(-0.45, 0.0, ARM_RELAX_Z * 0.6)],
+			[t_wind, Vector3(-2.15, -0.28, ARM_RELAX_Z * 0.7)],
+			[t_hit, Vector3(-0.42, 0.24, ARM_RELAX_Z * 0.35)],
+			[t_follow, Vector3(-0.12, 0.30, ARM_RELAX_Z * 0.30)],
+			[dur, Vector3(-0.45, 0.0, ARM_RELAX_Z * 0.6)],
+		])
+		_add_rot_track(a, sp, "LowerArmR", [
+			[0.0, Vector3(-0.72, 0.0, 0.0)],
+			[t_wind, Vector3(-1.05, 0.0, 0.0)],
+			[t_hit, Vector3(-0.16, 0.0, 0.0)],
+			[t_follow, Vector3(-0.26, 0.0, 0.0)],
+			[dur, Vector3(-0.72, 0.0, 0.0)],
+		])
+	else:
+		# Snappy right cross punch -> impact at 42%
+		_add_rot_track(a, sp, "UpperArmR", [
+			[0.0, Vector3(-0.55, 0.0, ARM_RELAX_Z * 0.5)],
+			[t_wind, Vector3(0.28, -0.25, ARM_RELAX_Z * 0.6)],
+			[t_hit, Vector3(-1.42, 0.18, ARM_RELAX_Z * 0.25)],
+			[t_follow, Vector3(-1.18, 0.12, ARM_RELAX_Z * 0.30)],
+			[dur, Vector3(-0.55, 0.0, ARM_RELAX_Z * 0.5)],
+		])
+		_add_rot_track(a, sp, "LowerArmR", [
+			[0.0, Vector3(-1.10, 0.0, 0.0)],
+			[t_wind, Vector3(-1.35, 0.0, 0.0)],
+			[t_hit, Vector3(-0.10, 0.0, 0.0)],
+			[dur, Vector3(-1.10, 0.0, 0.0)],
+		])
+	# Left guard / flashlight counterbalance arm
+	_add_rot_track(a, sp, "UpperArmL", [
+		[0.0, Vector3(-0.58, 0.0, -ARM_RELAX_Z * 0.55)],
+		[t_wind, Vector3(-0.88, 0.15, -ARM_RELAX_Z * 0.50)],
+		[t_hit, Vector3(-0.32, -0.20, -ARM_RELAX_Z * 0.65)],
+		[dur, Vector3(-0.58, 0.0, -ARM_RELAX_Z * 0.55)],
+	])
+	_add_rot_track(a, sp, "LowerArmL", [
+		[0.0, Vector3(-0.78, 0.0, 0.0)],
+		[t_hit, Vector3(-0.92, 0.0, 0.0)],
+		[dur, Vector3(-0.78, 0.0, 0.0)],
+	])
+	# Braced front-step lunge legs
+	_add_rot_track(a, sp, "ThighL", [[0.0, Vector3(-0.10, 0.0, 0.0)], [t_hit, Vector3(-0.46, 0.0, 0.0)], [dur, Vector3(-0.10, 0.0, 0.0)]])
+	_add_rot_track(a, sp, "ShinL", [[0.0, Vector3(0.18, 0.0, 0.0)], [t_hit, Vector3(0.52, 0.0, 0.0)], [dur, Vector3(0.18, 0.0, 0.0)]])
+	_add_rot_track(a, sp, "FootL", [[0.0, Vector3(-0.08, 0.0, 0.0)], [t_hit, Vector3(-0.06, 0.0, 0.0)], [dur, Vector3(-0.08, 0.0, 0.0)]])
+	_add_rot_track(a, sp, "ThighR", [[0.0, Vector3(0.08, 0.0, 0.0)], [t_hit, Vector3(0.38, 0.0, 0.0)], [dur, Vector3(0.08, 0.0, 0.0)]])
+	_add_rot_track(a, sp, "ShinR", [[0.0, Vector3(0.16, 0.0, 0.0)], [t_hit, Vector3(0.22, 0.0, 0.0)], [dur, Vector3(0.16, 0.0, 0.0)]])
+	_add_rot_track(a, sp, "FootR", [[0.0, Vector3(-0.10, 0.0, 0.0)], [t_hit, Vector3(0.18, 0.0, 0.0)], [dur, Vector3(-0.10, 0.0, 0.0)]])
+	return a
+
+
+static func _make_hit_recoil(sp: String, hips_rest: Vector3) -> Animation:
+	var dur := 0.36
+	var a := Animation.new()
+	a.length = dur
+	a.loop_mode = Animation.LOOP_NONE
+	var t_pk := 0.11
+	_add_pos_track(a, sp, "Hips", [
+		[0.0, hips_rest],
+		[t_pk, hips_rest + Vector3(0.0, -0.045, -0.08)],
+		[dur, hips_rest],
+	])
+	_add_rot_track(a, sp, "Hips", [[0.0, Vector3.ZERO], [t_pk, Vector3(-0.12, 0.10, 0.04)], [dur, Vector3.ZERO]])
+	_add_rot_track(a, sp, "Spine", [[0.0, Vector3(0.06, 0.0, 0.0)], [t_pk, Vector3(-0.28, 0.14, 0.08)], [dur, Vector3(0.06, 0.0, 0.0)]])
+	_add_rot_track(a, sp, "Chest", [[0.0, Vector3(0.04, 0.0, 0.0)], [t_pk, Vector3(-0.22, 0.14, 0.06)], [dur, Vector3(0.04, 0.0, 0.0)]])
+	_add_rot_track(a, sp, "Head", [[0.0, Vector3.ZERO], [t_pk, Vector3(-0.34, 0.18, -0.10)], [dur, Vector3.ZERO]])
+	_add_rot_track(a, sp, "UpperArmL", [[0.0, Vector3(-0.35, 0.0, -ARM_RELAX_Z)], [t_pk, Vector3(-1.05, 0.25, -ARM_RELAX_Z * 0.5)], [dur, Vector3(-0.35, 0.0, -ARM_RELAX_Z)]])
+	_add_rot_track(a, sp, "LowerArmL", [[0.0, Vector3(-0.45, 0.0, 0.0)], [t_pk, Vector3(-1.25, 0.0, 0.0)], [dur, Vector3(-0.45, 0.0, 0.0)]])
+	_add_rot_track(a, sp, "UpperArmR", [[0.0, Vector3(-0.35, 0.0, ARM_RELAX_Z)], [t_pk, Vector3(-0.95, -0.22, ARM_RELAX_Z * 0.5)], [dur, Vector3(-0.35, 0.0, ARM_RELAX_Z)]])
+	_add_rot_track(a, sp, "LowerArmR", [[0.0, Vector3(-0.45, 0.0, 0.0)], [t_pk, Vector3(-1.15, 0.0, 0.0)], [dur, Vector3(-0.45, 0.0, 0.0)]])
+	_set_standing_legs(a, sp, dur, 0.18)
 	return a

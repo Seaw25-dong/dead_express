@@ -301,6 +301,9 @@ func play_sfx(sfx_name: String) -> void:
 		"footstep": play_footstep("wood_living", false)
 		"stair_step": play_footstep("stairs_metal", false)
 		"door": _play_from_pool(_foley_pool, "act_door", -9.0, _rng.randf_range(0.96, 1.04)); _bump_stat("act_door")
+		"hurt":
+			_play_from_pool(_action_pool, "act_door", -6.2, _rng.randf_range(0.70, 0.82))
+			_bump_stat("hurt")
 		"radio": play_radio_event("static")
 		"repair": play_action_phase("repair", "loop")
 		"cook": play_action_phase("cook", "loop")

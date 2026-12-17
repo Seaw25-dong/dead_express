@@ -1,16 +1,16 @@
 ; Engine configuration file.
-; DEAD EXPRESS v0.6.1 ("City-by-City Base Loop & 24/7 Loadout Scavenging") — Godot 4.7.2 (GL Compatibility / Android ARM64-v8a)
+; DEAD EXPRESS v0.9.0 ("Odd-Day Trader Schedule, Full Weapon & Ammo Arsenal + Crafting, Half-Day Sleep & Madness-to-Death, Train Electrical Failures, Sudden External Raids & Overnight Morning Report") — Godot 4.7.2 (GL Compatibility / Android ARM64-v8a)
 
 config_version=5
 
 [application]
 
 config/name="DEAD EXPRESS"
-config/version="0.6.1"
+config/version="0.9.0"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility", "Mobile")
 config/icon="res://assets/icons/app_icon_192.png"
-config/description="DEAD EXPRESS v0.6.1 — City-by-City Survival Base Loop, 24/7 TWOM Loadout & Room-by-Room District Scavenging"
+config/description="DEAD EXPRESS v0.9.0 — Weapon & Ammo Arsenal + Strict Ammo Lock, Odd-Day Trader Schedule, Half-Day Sleep & Madness-to-Death, Electrical Failures, External Raids & 2-Column Monochrome Morning Report"
 
 [autoload]
 

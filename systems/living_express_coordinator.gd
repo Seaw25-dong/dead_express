@@ -22,6 +22,10 @@ const TradingPanelScript := preload("res://ui/trading_panel.gd")
 const EndgamePanelScript := preload("res://ui/endgame_panel.gd")
 const CityMapPanelScript := preload("res://ui/city_map_panel.gd")
 const ScavengingExpeditionPanelScript := preload("res://ui/scavenging_expedition_panel.gd")
+const ScavengeSessionScript := preload("res://systems/scavenge_session_controller.gd")
+const ScavengeHudScript := preload("res://ui/scavenge_hud.gd")
+const TrainEventsScript := preload("res://systems/train_events.gd")
+const TrainRaidSystemScript := preload("res://systems/train_raid_system.gd")
 
 var main: Node
 var party_manager: Node
@@ -31,12 +35,21 @@ var threat_manager: Node
 var breach_manager: Node3D
 var endgame_manager: Node
 var city_manager: Node
+var scavenge_session: Node3D
+var train_events: Node
+var train_raid_system: Node
 
 var party_hud_strip: HBoxContainer
 var trading_panel: Control
 var endgame_panel: Control
 var city_map_panel: Control
 var scavenging_expedition_panel: Control
+var scavenge_hud: Control
+var survivor_lost_modal: Control
+var _sol_title_lbl: Label
+var _sol_body_lbl: Label
+var _sol_confirm_btn: Button
+var _pending_scavenge_death_detail: String = ""
 
 # Compact V0.6.0 / V0.6.1 HUD Status Indicators
 var top_status_row: HBoxContainer
@@ -122,6 +135,29 @@ func initialize_for_main(main_ref: Node) -> void:
 	_build_bulkhead_lock_stations()
 	_build_v060_ui()
 
+	# V0.7.0 Real-Time 2.5D Playable Scavenging Session & Atmospheric TWOM HUD
+	scavenge_session = ScavengeSessionScript.new()
+	scavenge_session.name = "ScavengeSessionController"
+	main.add_child(scavenge_session)
+
+	scavenge_hud = ScavengeHudScript.new()
+	scavenge_hud.name = "ScavengeHud"
+	main.hud_layer.add_child(scavenge_hud)
+	main.hud_layer.move_child(scavenge_hud, mini(2, main.hud_layer.get_child_count() - 1))
+	scavenge_session.bind_context(main, self, scavenge_hud)
+	_build_survivor_lost_expedition_modal()
+
+	# V0.9.0 Pillar 5: Train Electrical Failures & Sudden External Attacks
+	train_events = TrainEventsScript.new()
+	train_events.name = "TrainEventsManager"
+	add_child(train_events)
+	train_events.initialize_for_main(main, self)
+
+	train_raid_system = TrainRaidSystemScript.new()
+	train_raid_system.name = "TrainRaidSystem"
+	add_child(train_raid_system)
+	train_raid_system.initialize_for_main(main, self)
+
 
 func _build_bulkhead_lock_stations() -> void:
 	if main.train_assembly == null or main.navigation == null:
@@ -184,9 +220,10 @@ func _build_v060_ui() -> void:
 		left_col.add_child(top_status_row)
 		left_col.move_child(top_status_row, 1)
 
-	city_hud_btn = main._make_minimal_btn("City: Krasny", Vector2(260, 26))
+	city_hud_btn = main._make_minimal_btn("City: Krasny", Vector2(220, 28))
 	city_hud_btn.name = "CityStatusHudButton"
-	city_hud_btn.add_theme_font_size_override("font_size", 11)
+	city_hud_btn.visible = false
+	city_hud_btn.add_theme_font_size_override("font_size", 12)
 	city_hud_btn.pressed.connect(func() -> void:
 		if main.scavenging_manager != null and main.scavenging_manager.is_tactical_expedition_active():
 			open_tactical_expedition_modal()
@@ -197,19 +234,24 @@ func _build_v060_ui() -> void:
 	)
 	top_status_row.add_child(city_hud_btn)
 
-	threat_chip_btn = main._make_minimal_btn("Threat: 12%", Vector2(150, 26))
+	var UIThemeRef := preload("res://ui/ui_theme.gd")
+	threat_chip_btn = main._make_minimal_btn("Đe dọa: 12%", Vector2(126, 28))
 	threat_chip_btn.name = "ThreatIndicatorButton"
-	threat_chip_btn.add_theme_font_size_override("font_size", 11)
+	threat_chip_btn.add_theme_font_size_override("font_size", 13)
+	threat_chip_btn.add_theme_stylebox_override("normal", UIThemeRef.make_pill_style(Color(0.20, 0.14, 0.05, 0.88), UIThemeRef.COLOR_AMBER, 5, 10, 3))
+	threat_chip_btn.add_theme_stylebox_override("hover", UIThemeRef.make_pill_style(Color(0.28, 0.20, 0.08, 0.94), UIThemeRef.COLOR_AMBER, 5, 10, 3))
 	threat_chip_btn.pressed.connect(func() -> void:
 		main._show_notification(threat_manager.get_breakdown_tooltip())
 	)
 	top_status_row.add_child(threat_chip_btn)
 
-	power_alert_btn = main._make_minimal_btn("", Vector2(160, 26))
+	power_alert_btn = main._make_minimal_btn("", Vector2(138, 28))
 	power_alert_btn.name = "PowerOverloadAlertButton"
 	power_alert_btn.visible = false
-	power_alert_btn.add_theme_font_size_override("font_size", 11)
-	power_alert_btn.add_theme_color_override("font_color", Color(0.98, 0.62, 0.30))
+	power_alert_btn.add_theme_font_size_override("font_size", 13)
+	power_alert_btn.add_theme_color_override("font_color", Color(1.0, 0.88, 0.86))
+	power_alert_btn.add_theme_stylebox_override("normal", UIThemeRef.make_pill_style(Color(0.36, 0.08, 0.08, 0.92), UIThemeRef.COLOR_CRIMSON, 5, 10, 3))
+	power_alert_btn.add_theme_stylebox_override("hover", UIThemeRef.make_pill_style(Color(0.48, 0.11, 0.11, 0.96), UIThemeRef.COLOR_CRIMSON, 5, 10, 3))
 	power_alert_btn.pressed.connect(func() -> void: main._open_locomotive_panel())
 	top_status_row.add_child(power_alert_btn)
 
@@ -372,6 +414,8 @@ func _build_v060_ui() -> void:
 
 
 func reset_for_new_game(starting_ids: Array) -> CharacterBody3D:
+	if scavenge_session != null and bool(scavenge_session.is_active()):
+		scavenge_session._teardown_session_world()
 	city_manager.reset_for_new_game()
 	utilities_manager.reset_for_new_game()
 	trading_manager.reset_for_new_game(404040)
@@ -379,6 +423,10 @@ func reset_for_new_game(starting_ids: Array) -> CharacterBody3D:
 	threat_manager.sync_all_bulkhead_locks(main.train_assembly, main.navigation)
 	breach_manager.reset_for_new_game()
 	endgame_manager.reset_for_new_game()
+	if train_events != null:
+		train_events.reset_for_new_game()
+	if train_raid_system != null:
+		train_raid_system.reset_for_new_game()
 	if breach_alarm_panel != null:
 		breach_alarm_panel.visible = false
 	if stranded_btn != null:
@@ -398,6 +446,12 @@ func close_v060_modals() -> void:
 		city_map_panel.visible = false
 	if scavenging_expedition_panel != null:
 		scavenging_expedition_panel.visible = false
+	if survivor_lost_modal != null:
+		survivor_lost_modal.visible = false
+	if train_raid_system != null and train_raid_system.raid_modal != null:
+		train_raid_system.raid_modal.visible = false
+	if main != null and main.get("morning_report_panel") != null:
+		main.morning_report_panel.visible = false
 
 
 func is_any_v060_modal_open() -> bool:
@@ -406,6 +460,8 @@ func is_any_v060_modal_open() -> bool:
 		or (endgame_panel != null and endgame_panel.visible)
 		or (city_map_panel != null and city_map_panel.visible)
 		or (scavenging_expedition_panel != null and scavenging_expedition_panel.visible)
+		or (survivor_lost_modal != null and survivor_lost_modal.visible)
+		or (train_raid_system != null and train_raid_system.raid_modal != null and train_raid_system.raid_modal.visible)
 	)
 
 
@@ -417,12 +473,17 @@ func is_tactical_expedition_modal_open() -> bool:
 	)
 
 
+func is_playable_scavenge_active() -> bool:
+	return scavenge_session != null and bool(scavenge_session.is_active())
+
+
 func open_city_map() -> void:
 	if main.app_mode != main.AppMode.GAMEPLAY or city_map_panel == null or main.railway_network == null:
 		return
 	if main.locomotive_system != null and not bool(main.locomotive_system.is_stationary()):
 		main._show_notification(tr("EXP_ERR_TRAIN_MOVING"))
 		return
+	close_v060_modals()
 	main._close_station_card()
 	if main.camera_rig != null:
 		main.camera_rig.input_enabled = false
@@ -439,6 +500,8 @@ func open_city_map() -> void:
 
 
 func open_tactical_expedition_modal() -> void:
+	if is_playable_scavenge_active():
+		return
 	if main.app_mode != main.AppMode.GAMEPLAY or scavenging_expedition_panel == null or main.scavenging_manager == null:
 		return
 	if not main.scavenging_manager.is_tactical_expedition_active():
@@ -467,22 +530,18 @@ func launch_district_expedition(city_id: String, district_id: String, gear_count
 			lead = s0
 		if team_ids.size() >= 2:
 			partner = party_manager.get_survivor(str(team_ids[1]))
-	var res: Dictionary = main.scavenging_manager.start_district_expedition(
+	close_v060_modals()
+	var res: Dictionary = scavenge_session.start_playable_session(
 		city_id,
 		district_id,
 		gear_counts,
-		city_manager,
-		main.locomotive_system,
-		main.inventory_system,
 		lead,
-		main.day_night,
 		partner
 	)
 	if not bool(res.get("ok", false)):
 		main._show_notification(str(res.get("reason", "")))
 		main._on_modal_closed()
 		return res
-	open_tactical_expedition_modal()
 	return res
 
 
@@ -721,8 +780,16 @@ func step_v060(delta: float, tscale: float, game_hours_delta: float, raining: bo
 		breach_manager.breach_active
 	)
 
-	if breach_manager.breach_active:
+	if breach_manager.breach_active and not is_playable_scavenge_active():
 		breach_manager.step_breach(delta, tscale)
+
+	if train_events != null:
+		train_events.step_events(delta, game_hours_delta if not is_playable_scavenge_active() else 0.0)
+	if train_raid_system != null and not is_playable_scavenge_active():
+		train_raid_system.step_raids(game_hours_delta, is_night)
+
+	if is_playable_scavenge_active():
+		scavenge_session.step_session(delta, tscale, game_hours_delta, raining)
 
 	endgame_manager.evaluate_stranded_state(main.locomotive_system, main.inventory_system)
 	endgame_manager.check_victory(
@@ -758,6 +825,8 @@ func refresh_hud() -> void:
 			city_hud_btn.text = tr("CITY_HUD_STATUS_FMT") % [cname, int(counts["cleared"]), int(counts["total"]), r_txt]
 			var r_col := Color(0.74, 0.92, 0.76) if bool(gate.get("ready_for_next_city", false)) else Color(0.95, 0.76, 0.44)
 			city_hud_btn.add_theme_color_override("font_color", r_col)
+			if main.header_city_summary_label != null:
+				main.header_city_summary_label.text = "%s • %s" % [cname, tr("HUD_CITY_CLEARED_SHORT_FMT") % [int(counts["cleared"]), int(counts["total"])]]
 		city_hud_btn.tooltip_text = "%s (%d/%d)\n%s: %.0f / %.0f L • %s: %.0f%% (>=40%%)" % [
 			cname, int(counts["cleared"]), int(counts["total"]),
 			tr("CITY_GATE_FUEL"), float(gate.get("current_fuel_l", 0.0)), float(gate.get("required_fuel_l", 0.0)),
@@ -771,11 +840,10 @@ func refresh_hud() -> void:
 
 	if threat_chip_btn != null and threat_manager != null:
 		var tier_id: String = threat_manager.get_tier_id()
-		threat_chip_btn.text = tr("THREAT_HUD_FMT") % [threat_manager.threat_value, tr(threat_manager.get_tier_tr_key())]
-		var tcol := Color(0.76, 0.88, 0.78)
+		threat_chip_btn.text = tr("HUD_THREAT_PILL_FMT") % int(round(float(threat_manager.threat_value)))
+		var tcol := Color(0.96, 0.78, 0.38)
 		match tier_id:
-			"alert": tcol = Color(0.95, 0.82, 0.48)
-			"hunted": tcol = Color(0.96, 0.58, 0.32)
+			"hunted": tcol = Color(0.98, 0.58, 0.30)
 			"swarm": tcol = Color(0.98, 0.34, 0.28)
 		threat_chip_btn.add_theme_color_override("font_color", tcol)
 		threat_chip_btn.tooltip_text = threat_manager.get_breakdown_tooltip()
@@ -783,7 +851,7 @@ func refresh_hud() -> void:
 	if power_alert_btn != null and utilities_manager != null:
 		power_alert_btn.visible = utilities_manager.is_overloaded
 		if utilities_manager.is_overloaded:
-			power_alert_btn.text = tr("UTIL_OVERLOAD_BADGE") % utilities_manager.electrical_load_pct
+			power_alert_btn.text = tr("HUD_POWER_OVERLOAD_PILL")
 
 	if cold_alert_btn != null and party_manager != null:
 		var coldest: CharacterBody3D = null
@@ -920,6 +988,8 @@ func _on_survivor_lost(_pid: String, display_name: String, cause: String, remain
 		cause_key = "CAUSE_INFECTION"
 	elif cause == "hypothermia":
 		cause_key = "CAUSE_HYPOTHERMIA"
+	elif cause == "madness":
+		cause_key = "CAUSE_MADNESS"
 	if remaining_alive > 0:
 		main._show_notification(tr("NOTIF_SURVIVOR_LOST") % [display_name, tr(cause_key)])
 	if main.journal_system != null and main.day_night != null:
@@ -933,10 +1003,87 @@ func _on_survivor_lost(_pid: String, display_name: String, cause: String, remain
 
 
 func _on_all_survivors_dead(last_cause: String) -> void:
+	var custom_detail := _pending_scavenge_death_detail
+	_pending_scavenge_death_detail = ""
 	endgame_manager.trigger_all_crew_dead(
 		last_cause, main.day_night, main.locomotive_system, party_manager,
-		main.scavenging_manager, trading_manager, threat_manager, main.construction_manager
+		main.scavenging_manager, trading_manager, threat_manager, main.construction_manager,
+		custom_detail
 	)
+
+
+func _build_survivor_lost_expedition_modal() -> void:
+	survivor_lost_modal = Control.new()
+	survivor_lost_modal.name = "SurvivorLostExpeditionModal"
+	survivor_lost_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	survivor_lost_modal.mouse_filter = Control.MOUSE_FILTER_STOP
+	survivor_lost_modal.visible = false
+	main.hud_layer.add_child(survivor_lost_modal)
+
+	var bg := ColorRect.new()
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.015, 0.015, 0.020, 0.88)
+	survivor_lost_modal.add_child(bg)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	survivor_lost_modal.add_child(center)
+
+	var card := PanelContainer.new()
+	card.name = "SurvivorLostDossierCard"
+	card.custom_minimum_size = Vector2(560, 0)
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.06, 0.055, 0.060, 0.98)
+	st.border_color = Color(0.82, 0.32, 0.26, 0.94)
+	st.set_border_width_all(2)
+	st.set_corner_radius_all(4)
+	st.set_content_margin_all(20)
+	card.add_theme_stylebox_override("panel", st)
+	center.add_child(card)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 12)
+	card.add_child(vb)
+
+	_sol_title_lbl = Label.new()
+	_sol_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_sol_title_lbl.add_theme_font_size_override("font_size", 17)
+	_sol_title_lbl.add_theme_color_override("font_color", Color(0.95, 0.46, 0.38))
+	vb.add_child(_sol_title_lbl)
+
+	vb.add_child(HSeparator.new())
+
+	_sol_body_lbl = Label.new()
+	_sol_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_sol_body_lbl.add_theme_font_size_override("font_size", 13)
+	_sol_body_lbl.add_theme_color_override("font_color", Color(0.88, 0.86, 0.84))
+	vb.add_child(_sol_body_lbl)
+
+	_sol_confirm_btn = Button.new()
+	_sol_confirm_btn.name = "ConfirmSurvivorLostButton"
+	_sol_confirm_btn.custom_minimum_size = Vector2(220, 40)
+	_sol_confirm_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_sol_confirm_btn.pressed.connect(func() -> void:
+		survivor_lost_modal.visible = false
+		main._on_modal_closed()
+		var rem: Array = party_manager.get_living_survivors()
+		if not rem.is_empty():
+			party_manager.select_survivor(str(rem[0].profile.id), true)
+		refresh_hud()
+		main._save_current_session()
+	)
+	vb.add_child(_sol_confirm_btn)
+
+
+func show_survivor_lost_on_expedition_dossier(survivor_name: String, district_name: String, cause_detail: String, remaining_count: int) -> void:
+	if survivor_lost_modal == null:
+		return
+	if main.camera_rig != null:
+		main.camera_rig.input_enabled = false
+	_sol_title_lbl.text = tr("SCAV_LOST_DOSSIER_TITLE")
+	_sol_body_lbl.text = tr("SCAV_LOST_DOSSIER_BODY_FMT") % [survivor_name, district_name, cause_detail, remaining_count]
+	_sol_confirm_btn.text = tr("SCAV_LOST_DOSSIER_BTN")
+	survivor_lost_modal.visible = true
 
 
 func _on_member_action_completed(surv: CharacterBody3D, act: Dictionary) -> void:
@@ -962,6 +1109,10 @@ func _on_member_hypothermia_warning(surv: CharacterBody3D) -> void:
 
 
 func _on_swarm_threshold_reached() -> void:
+	if is_playable_scavenge_active():
+		if scavenge_hud != null:
+			scavenge_hud.show_toast(tr("SCAV_NOTIF_TRAIN_THREAT_HIGH"), 4.2)
+		return
 	if main.app_mode == main.AppMode.GAMEPLAY and main.locomotive_system != null and bool(main.locomotive_system.is_stationary()):
 		if not breach_manager.breach_active:
 			breach_manager.start_breach(-1, "carriage_7")
@@ -994,9 +1145,14 @@ func _on_stranded_state_changed(_stranded: bool) -> void:
 
 
 func export_v060_save_dict() -> Dictionary:
+	var util_save: Dictionary = utilities_manager.export_save_data()
+	if train_events != null:
+		util_save["train_events"] = train_events.export_save_data()
+	if train_raid_system != null:
+		util_save["train_raids"] = train_raid_system.export_save_data()
 	return {
 		"party": party_manager.export_save_data(),
-		"utilities": utilities_manager.export_save_data(),
+		"utilities": util_save,
 		"trading": trading_manager.export_save_data(),
 		"threat": threat_manager.export_save_data(),
 		"breach": breach_manager.export_save_data(),
@@ -1006,8 +1162,14 @@ func export_v060_save_dict() -> Dictionary:
 
 
 func import_v060_save_dict(gs: Node) -> CharacterBody3D:
+	if scavenge_session != null and bool(scavenge_session.is_active()):
+		scavenge_session._teardown_session_world()
 	city_manager.import_save_data(gs.saved_cities if "saved_cities" in gs else {}, main.railway_network)
 	utilities_manager.import_save_data(gs.saved_utilities)
+	if train_events != null:
+		train_events.import_save_data(gs.saved_utilities.get("train_events", {}) if typeof(gs.saved_utilities) == TYPE_DICTIONARY else {})
+	if train_raid_system != null:
+		train_raid_system.import_save_data(gs.saved_utilities.get("train_raids", {}) if typeof(gs.saved_utilities) == TYPE_DICTIONARY else {})
 	trading_manager.import_save_data(gs.saved_trading)
 	threat_manager.import_save_data(gs.saved_threat, main.train_assembly, main.navigation)
 	breach_manager.import_save_data(gs.saved_breach)
@@ -1015,6 +1177,19 @@ func import_v060_save_dict(gs: Node) -> CharacterBody3D:
 	if main.day_night != null:
 		main.day_night.endless_mode = bool(endgame_manager.endless_mode)
 	var sel: CharacterBody3D = party_manager.import_save_data(gs.saved_party, gs.selected_character_id, gs.saved_survivor)
+	# Cleanly migrate any mid-scavenge V0.6.1/V0.7.0 save back onto the parked train with 0 lost gear/loot!
+	if main.scavenging_manager != null and bool(main.scavenging_manager.is_tactical_expedition_active()):
+		var exp: Dictionary = main.scavenging_manager.get_active_expedition()
+		var pgear: Dictionary = exp.get("packed_gear", {})
+		var cloot: Dictionary = exp.get("carried_loot", {})
+		for gid in pgear.keys():
+			if int(pgear[gid]) > 0:
+				main.inventory_system.add_train_item(str(gid), int(pgear[gid]))
+		for lid in cloot.keys():
+			if int(cloot[lid]) > 0:
+				main.inventory_system.add_train_item(str(lid), int(cloot[lid]))
+		main.scavenging_manager.active_expedition.clear()
+		sync_away_team_state(false)
 	utilities_manager.step_utilities(0.0, main.locomotive_system, main.construction_manager, main.exterior_world, main.day_night, threat_manager.silent_running, false)
 	refresh_hud()
 	return sel

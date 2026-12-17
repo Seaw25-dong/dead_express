@@ -239,8 +239,11 @@ func step_breach(delta: float, time_scale: float) -> void:
 				z.attack_cooldown = 1.35
 				var def_red := clampf(float(engaged_surv.profile.combat_defense_bonus) * 0.55, -0.10, 0.35) if engaged_surv.profile != null else 0.0
 				var hp_dmg := _rng.randf_range(7.0, 11.0) * (1.0 - def_red)
-				var inf_gain := _rng.randf_range(4.5, 8.0) * (1.0 - maxf(0.0, def_red))
-				engaged_surv.apply_stat_delta({"health": -hp_dmg, "infection": inf_gain, "morale": -3.0})
+				var inf_gain := _rng.randf_range(4.5, 9.0) * (1.0 - maxf(0.0, def_red))
+				if engaged_surv.has_method("apply_zombie_injury"):
+					engaged_surv.apply_zombie_injury(hp_dmg, inf_gain, 3.0)
+				else:
+					engaged_surv.apply_stat_delta({"health": -hp_dmg, "infection": inf_gain, "morale": -3.0})
 				engaged_surv.check_vital_death(0.05)
 				survivor_bitten.emit(engaged_surv, hp_dmg, inf_gain)
 			continue

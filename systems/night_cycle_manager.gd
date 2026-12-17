@@ -155,7 +155,10 @@ func simulate_night(
 				fuel_used = idle_burn
 				if float(loco.fuel_liters) <= 0.05:
 					loco.engine_started = false
-			survivor.apply_stat_delta({"energy": 48.0, "morale": 10.0, "temp_boost": 0.3})
+			if survivor.has_method("apply_bed_rest_recovery"):
+				survivor.apply_bed_rest_recovery(48.0, 10.0, 18.0)
+			else:
+				survivor.apply_stat_delta({"energy": 48.0, "morale": 10.0, "temp_boost": 0.3})
 			lines.append(tr("MORNING_SUMMARY_SLEEP") % sname)
 			if fuel_used > 0.5:
 				lines.append(tr("MORNING_IDLE_FUEL_USED") % fuel_used)
@@ -204,8 +207,11 @@ func simulate_night(
 			loco.target_speed_kmh = 0.0
 			loco.target_speed_mps = 0.0
 			loco.throttle_notch = 0
-			survivor.apply_stat_delta({"energy": 34.0, "health": 14.0, "infection": -14.0, "morale": 8.0, "temp_boost": 0.4})
-			lines.append("%s: %s (+HP/+EN)" % [sname, tr("NIGHT_ROLE_REST_HEAL")])
+			if survivor.has_method("apply_bed_rest_recovery"):
+				survivor.apply_bed_rest_recovery(38.0, 8.0, 22.0)
+			else:
+				survivor.apply_stat_delta({"energy": 38.0, "morale": 8.0, "temp_boost": 0.4})
+			lines.append("%s: %s" % [sname, tr("NIGHT_ROLE_REST_HEAL")])
 
 	# Single deterministic overnight food & water consumption
 	var food_used := 0
@@ -333,7 +339,10 @@ func simulate_party_night(
 		var r := str(role_map.get(pid, "sleep"))
 		match r:
 			"sleep":
-				s.apply_stat_delta({"energy": 48.0, "morale": 10.0, "temp_boost": 0.3})
+				if s.has_method("apply_bed_rest_recovery"):
+					s.apply_bed_rest_recovery(48.0, 10.0, 18.0)
+				else:
+					s.apply_stat_delta({"energy": 48.0, "morale": 10.0, "temp_boost": 0.3})
 				lines.append(tr("MORNING_SUMMARY_SLEEP") % sname)
 			"guard":
 				guards_count += 1
@@ -350,8 +359,11 @@ func simulate_party_night(
 				else:
 					s.apply_stat_delta({"energy": 28.0, "morale": 4.0})
 			"rest_heal":
-				s.apply_stat_delta({"energy": 34.0, "health": 14.0, "infection": -14.0, "morale": 8.0, "temp_boost": 0.4})
-				lines.append("%s: %s (+HP/+EN)" % [sname, tr("NIGHT_ROLE_REST_HEAL")])
+				if s.has_method("apply_bed_rest_recovery"):
+					s.apply_bed_rest_recovery(38.0, 8.0, 22.0)
+				else:
+					s.apply_stat_delta({"energy": 38.0, "morale": 8.0, "temp_boost": 0.4})
+				lines.append("%s: %s" % [sname, tr("NIGHT_ROLE_REST_HEAL")])
 			"drive":
 				s.apply_stat_delta({"energy": -24.0, "morale": 4.0})
 

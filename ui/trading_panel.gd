@@ -8,6 +8,8 @@ signal trade_executed(report: Dictionary)
 signal closed
 
 const ItemDB := preload("res://data/item_database.gd")
+const IconDB := preload("res://data/item_icon_db.gd")
+const UITheme := preload("res://ui/ui_theme.gd")
 
 var _trading_mgr: Node
 var _inv: Node
@@ -113,9 +115,15 @@ func refresh_ui() -> void:
 
 
 func _add_item_row(parent: VBoxContainer, item_id: String, max_qty: int, sel_qty: int, is_player_side: bool) -> void:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UITheme.make_slot_card_style(sel_qty > 0, false, 8, 5, 2))
+	parent.add_child(card)
+
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
-	parent.add_child(row)
+	row.add_theme_constant_override("separation", 8)
+	card.add_child(row)
+
+	row.add_child(IconDB.make_icon_rect(item_id, 34.0))
 
 	var iname := ItemDB.get_localized_name(item_id)
 	var val: int = _trading_mgr.get_item_barter_value(item_id, _location_id, _network)
@@ -123,16 +131,17 @@ func _add_item_row(parent: VBoxContainer, item_id: String, max_qty: int, sel_qty
 	var tag := (" ★x%.1f" % mult) if mult >= 1.25 else ""
 
 	var lbl := Label.new()
-	lbl.text = "%s (%d) [⚖%d%s]" % [iname, max_qty, val, tag]
+	lbl.text = "%s (x%d) [⚖%d%s]" % [iname, max_qty, val, tag]
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lbl.add_theme_font_size_override("font_size", 11)
-	lbl.add_theme_color_override("font_color", Color(0.96, 0.86, 0.56) if sel_qty > 0 else (Color(0.76, 0.90, 0.74) if mult >= 1.25 else Color(0.86, 0.86, 0.84)))
+	lbl.add_theme_font_size_override("font_size", UITheme.FONT_SMALL)
+	lbl.add_theme_color_override("font_color", UITheme.COLOR_TEXT_PRIMARY if sel_qty > 0 else UITheme.COLOR_SEC_BTN_TEXT)
 	row.add_child(lbl)
 
 	var minus_b := Button.new()
 	minus_b.text = "−"
-	minus_b.custom_minimum_size = Vector2(28, 26)
+	minus_b.custom_minimum_size = Vector2(32, 30)
 	minus_b.disabled = (sel_qty <= 0)
+	UITheme.style_secondary_button(minus_b, UITheme.FONT_BODY, sel_qty > 0, 8, 2)
 	minus_b.pressed.connect(func() -> void:
 		_adjust_selection(item_id, -1, max_qty, is_player_side)
 	)
@@ -140,15 +149,17 @@ func _add_item_row(parent: VBoxContainer, item_id: String, max_qty: int, sel_qty
 
 	var ql := Label.new()
 	ql.text = str(sel_qty)
-	ql.custom_minimum_size = Vector2(24, 0)
+	ql.custom_minimum_size = Vector2(26, 0)
 	ql.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ql.add_theme_font_size_override("font_size", 12)
+	ql.add_theme_font_size_override("font_size", UITheme.FONT_BODY)
+	ql.add_theme_color_override("font_color", UITheme.COLOR_TEXT_PRIMARY)
 	row.add_child(ql)
 
 	var plus_b := Button.new()
 	plus_b.text = "+"
-	plus_b.custom_minimum_size = Vector2(28, 26)
+	plus_b.custom_minimum_size = Vector2(32, 30)
 	plus_b.disabled = (sel_qty >= max_qty)
+	UITheme.style_secondary_button(plus_b, UITheme.FONT_BODY, sel_qty > 0, 8, 2)
 	plus_b.pressed.connect(func() -> void:
 		_adjust_selection(item_id, 1, max_qty, is_player_side)
 	)
@@ -179,12 +190,7 @@ func _refresh_fairness_meter() -> void:
 	_fairness_bar.value = (ratio / 1.5) * 100.0
 	var ok := bool(eval.get("can_confirm", false))
 	_confirm_btn.disabled = not ok
-	var col := Color(0.76, 0.78, 0.80)
-	match str(eval.get("tier", "empty")):
-		"unacceptable": col = Color(0.94, 0.42, 0.36)
-		"slightly_low": col = Color(0.94, 0.74, 0.42)
-		"fair": col = Color(0.56, 0.90, 0.62)
-		"generous": col = Color(0.48, 0.94, 0.76)
+	var col := UITheme.COLOR_TEXT_PRIMARY if ok else UITheme.COLOR_TEXT_MUTED
 	_fairness_lbl.add_theme_color_override("font_color", col)
 
 
@@ -200,39 +206,30 @@ func _on_confirm_pressed() -> void:
 
 
 func _build_ui() -> void:
-	var bg := ColorRect.new()
-	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0.02, 0.024, 0.03, 0.86)
-	add_child(bg)
+	UITheme.make_modal_backdrop(self)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(880, 500)
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.065, 0.068, 0.074, 0.97)
-	st.border_color = Color(0.66, 0.58, 0.44, 0.85)
-	st.set_border_width_all(1)
-	st.border_width_left = 3
-	st.set_corner_radius_all(4)
-	st.set_content_margin_all(16)
-	panel.add_theme_stylebox_override("panel", st)
+	panel.custom_minimum_size = Vector2(900, 520)
+	panel.add_theme_stylebox_override("panel", UITheme.make_monochrome_panel(18, 14, 2))
 	center.add_child(panel)
+	UITheme.attach_graphite_grain_overlay(panel)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 8)
 	panel.add_child(vbox)
 
 	_title_lbl = Label.new()
-	_title_lbl.add_theme_font_size_override("font_size", 16)
-	_title_lbl.add_theme_color_override("font_color", Color(0.93, 0.84, 0.64))
+	_title_lbl.add_theme_font_size_override("font_size", UITheme.FONT_TITLE)
+	_title_lbl.add_theme_color_override("font_color", UITheme.COLOR_TEXT_PRIMARY)
 	vbox.add_child(_title_lbl)
 
 	_sub_lbl = Label.new()
-	_sub_lbl.add_theme_font_size_override("font_size", 11)
-	_sub_lbl.add_theme_color_override("font_color", Color(0.76, 0.78, 0.82))
+	_sub_lbl.add_theme_font_size_override("font_size", UITheme.FONT_SMALL)
+	_sub_lbl.add_theme_color_override("font_color", UITheme.COLOR_TEXT_MUTED)
 	vbox.add_child(_sub_lbl)
 
 	var cols := HBoxContainer.new()
@@ -281,14 +278,13 @@ func _build_ui() -> void:
 	rcol.add_child(_req_val_lbl)
 
 	_fairness_bar = ProgressBar.new()
-	_fairness_bar.custom_minimum_size = Vector2(0, 10)
 	_fairness_bar.max_value = 100.0
-	_fairness_bar.show_percentage = false
+	UITheme.style_monochrome_progress_bar(_fairness_bar, true, Vector2(0, 10))
 	vbox.add_child(_fairness_bar)
 
 	_fairness_lbl = Label.new()
 	_fairness_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_fairness_lbl.add_theme_font_size_override("font_size", 13)
+	_fairness_lbl.add_theme_font_size_override("font_size", UITheme.FONT_LABEL)
 	vbox.add_child(_fairness_lbl)
 
 	var footer := HBoxContainer.new()
@@ -296,12 +292,14 @@ func _build_ui() -> void:
 	vbox.add_child(footer)
 
 	_close_btn = Button.new()
-	_close_btn.custom_minimum_size = Vector2(120, 38)
+	_close_btn.custom_minimum_size = Vector2(120, 40)
+	UITheme.style_secondary_button(_close_btn, UITheme.FONT_LABEL, false, 12, 6)
 	_close_btn.pressed.connect(close_panel)
 	footer.add_child(_close_btn)
 
 	_clear_btn = Button.new()
-	_clear_btn.custom_minimum_size = Vector2(120, 38)
+	_clear_btn.custom_minimum_size = Vector2(120, 40)
+	UITheme.style_secondary_button(_clear_btn, UITheme.FONT_LABEL, false, 12, 6)
 	_clear_btn.pressed.connect(func() -> void:
 		_player_offer.clear()
 		_trader_request.clear()
@@ -314,6 +312,7 @@ func _build_ui() -> void:
 	footer.add_child(sp)
 
 	_confirm_btn = Button.new()
-	_confirm_btn.custom_minimum_size = Vector2(220, 38)
+	_confirm_btn.custom_minimum_size = Vector2(228, 40)
+	UITheme.style_primary_cta(_confirm_btn, UITheme.FONT_BODY, 14, 8)
 	_confirm_btn.pressed.connect(_on_confirm_pressed)
 	footer.add_child(_confirm_btn)

@@ -23,9 +23,11 @@ signal sfx_requested(sfx_name: String)
 signal footstep_triggered(surface: String, is_running: bool, foot_side: String)
 signal action_audio_phase(action_anim: String, phase: String)  # phase: "enter", "loop", "complete", "cancel"
 signal hypothermia_warning(survivor: CharacterBody3D)
+signal hallucination_whispered(survivor: CharacterBody3D, text_vi: String, text_en: String)
 signal survivor_died(survivor: CharacterBody3D, cause: String)
 
 const ItemDB := preload("res://data/item_database.gd")
+const HALF_DAY_SLEEP_HOURS := 11.0
 
 const HumanoidAnims := preload("res://systems/humanoid_animations.gd")
 const SurvivalBalanceScript := preload("res://data/survival_balance.gd")
@@ -120,6 +122,18 @@ var morale: float = 72.0
 var infection: float = 0.0
 var body_temp_c: float = 36.6
 
+# V0.8.8 Strict No-Auto-Heal Zombie Injury & Wound State ("none" | "light_wound" | "bleeding" | "bandaged")
+var wound_state: String = "none"
+var zombie_bite_count: int = 0
+
+# V0.9.0 Sleep Deprivation, Overwork -> Fatigue -> Madness (`Điên loạn`) -> Death
+var hours_without_sleep: float = 0.0
+var madness_hours: float = 0.0
+var psych_state: String = "normal"  # "normal" | "tired" | "exhausted" | "madness"
+var _sleep_hours_ticked_this_action: float = 0.0
+var _hallucination_accum: float = 0.0
+var _hallucination_idx: int = 0
+
 var is_dead: bool = false
 var death_cause: String = ""
 var hypothermia_fatal_hours: float = 0.0
@@ -127,6 +141,24 @@ var _hypo_warned: bool = false
 var is_autonomous_task: bool = false
 var manual_override_cooldown: float = 0.0
 var combat_cooldown: float = 0.0
+var sneak_mode: bool = false
+var is_hidden_in_spot: bool = false
+var active_hiding_spot_id: String = ""
+
+# V0.8.3 Synchronized Melee Combat, Hit-Recoil & 3D Hand Equipment Attachments
+var _melee_anim_active: bool = false
+var _melee_anim_elapsed: float = 0.0
+var _melee_anim_duration: float = 0.64
+var _melee_impact_fired: bool = false
+var _pending_melee_impact: bool = false
+var _hit_recoil_timer: float = 0.0
+var _equipped_weapon_id: String = ""
+var _flashlight_hand_lit: bool = false
+var _right_hand_attach: BoneAttachment3D
+var _left_hand_attach: BoneAttachment3D
+var _hand_weapon_meshes: Dictionary = {}
+var _hand_flashlight_node: Node3D
+var _cached_visual_height_m: float = 0.0
 
 var _stat_emit_accum: float = 0.0
 
@@ -212,6 +244,9 @@ func initialize_survivor(survivor_profile: Resource, nav_ref: Node, start_region
 		_time_scale_param = str(anim_res.get("time_scale_param", "parameters/TimeScale/scale"))
 		_set_anim_time_scale(1.0)
 		_set_anim_state("idle")
+		_build_hand_equipment_attachments()
+
+	_cached_visual_height_m = _measure_visual_world_height()
 
 	current_region_id = start_region
 	var reg: Dictionary = navigation.get_region(start_region) if navigation != null else {}
@@ -324,13 +359,378 @@ func get_destination_info() -> Dictionary:
 
 
 func _on_anim_footstep(foot_side: String) -> void:
-	# Invoked directly by AnimationPlayer heel-strike method tracks; strictly silent if stationary/away/interacting
-	if is_away() or _path.is_empty() or _current_speed < 0.18:
+	# Invoked directly by AnimationPlayer heel-strike method tracks; strictly silent if stationary/away/interacting/sneaking
+	if is_away() or is_hidden_in_spot or _path.is_empty() or _current_speed < 0.18:
 		return
 	if interaction_phase == InteractionPhase.ENTER_POSE or interaction_phase == InteractionPhase.ACTION_LOOP or interaction_phase == InteractionPhase.EXIT_POSE:
 		return
-	footstep_triggered.emit(_current_surface, _is_running and energy > 15.0 and health >= 45.0, foot_side)
+	var running_now := _is_running and energy > 15.0 and health >= 45.0
+	if sneak_mode and not running_now:
+		return
+	footstep_triggered.emit(_current_surface, running_now, foot_side)
 	sfx_requested.emit("stair_step" if _current_surface == "stairs_metal" else "footstep")
+
+
+func set_sneak_mode(enabled: bool) -> void:
+	sneak_mode = enabled
+
+
+func get_visual_world_height(force_recompute: bool = false) -> float:
+	if force_recompute or _cached_visual_height_m <= 0.1:
+		_cached_visual_height_m = _measure_visual_world_height()
+	return _cached_visual_height_m
+
+
+static func compute_world_visual_aabb(node: Node3D) -> AABB:
+	if node == null:
+		return AABB(Vector3.ZERO, Vector3(0.4, 1.36, 0.4))
+	var min_v := Vector3(1e9, 1e9, 1e9)
+	var max_v := Vector3(-1e9, -1e9, -1e9)
+	var found := false
+	var excluded_names := {
+		"ContactShadow": true,
+		"ZombieCombatTargetRing": true,
+		"ZombieHPBg": true,
+		"ZombieHPFill": true,
+		"RightHandWeaponAttachment": true,
+		"LeftHandFlashlightAttachment": true,
+	}
+	var stack: Array = [[node, node.global_transform if node.is_inside_tree() else node.transform]]
+	while not stack.is_empty():
+		var pair: Array = stack.pop_back()
+		var cur: Node = pair[0]
+		var acc_xf: Transform3D = pair[1]
+		if cur != node and excluded_names.has(String(cur.name)):
+			continue
+		if cur != node and (cur is Node3D) and not (cur as Node3D).visible:
+			continue
+		if cur is MeshInstance3D:
+			var mi := cur as MeshInstance3D
+			if mi.mesh != null:
+				var ab := mi.get_aabb()
+				var xf: Transform3D = mi.global_transform if mi.is_inside_tree() else acc_xf
+				for ix in range(2):
+					for iy in range(2):
+						for iz in range(2):
+							var corner := ab.position + Vector3(
+								ab.size.x * float(ix),
+								ab.size.y * float(iy),
+								ab.size.z * float(iz)
+							)
+							var wc: Vector3 = xf * corner
+							min_v.x = minf(min_v.x, wc.x)
+							min_v.y = minf(min_v.y, wc.y)
+							min_v.z = minf(min_v.z, wc.z)
+							max_v.x = maxf(max_v.x, wc.x)
+							max_v.y = maxf(max_v.y, wc.y)
+							max_v.z = maxf(max_v.z, wc.z)
+							found = true
+		for c in cur.get_children():
+			var next_xf := acc_xf
+			if c is Node3D:
+				next_xf = (c as Node3D).global_transform if (c as Node3D).is_inside_tree() else (acc_xf * (c as Node3D).transform)
+			stack.append([c, next_xf])
+	if not found:
+		var base_pos := node.global_position if node.is_inside_tree() else node.position
+		return AABB(base_pos, Vector3(0.4, 1.36, 0.4))
+	return AABB(min_v, max_v - min_v)
+
+
+func _measure_visual_world_height() -> float:
+	var target_node: Node3D = model_instance if model_instance != null else self
+	if anim_tree != null and anim_tree.active:
+		anim_tree.advance(0.0)
+	var world_ab := compute_world_visual_aabb(target_node)
+	if world_ab.size.y > 0.25:
+		return world_ab.size.y
+	return float(profile.target_height_m) if profile != null else 1.36
+
+
+func _build_hand_equipment_attachments() -> void:
+	if skeleton == null:
+		return
+	var r_idx := skeleton.find_bone("LowerArmR")
+	if r_idx >= 0:
+		_right_hand_attach = BoneAttachment3D.new()
+		_right_hand_attach.name = "RightHandWeaponAttachment"
+		_right_hand_attach.bone_name = "LowerArmR"
+		skeleton.add_child(_right_hand_attach)
+
+		var wrist_pivot := Node3D.new()
+		wrist_pivot.position = Vector3(-0.14, -0.24, 0.02)
+		_right_hand_attach.add_child(wrist_pivot)
+
+		var iron_mat := StandardMaterial3D.new()
+		iron_mat.albedo_color = Color(0.22, 0.23, 0.25)
+		iron_mat.roughness = 0.55
+		iron_mat.metallic = 0.55
+
+		var red_crow_mat := StandardMaterial3D.new()
+		red_crow_mat.albedo_color = Color(0.48, 0.14, 0.12)
+		red_crow_mat.roughness = 0.68
+
+		# 1. Crowbar mesh
+		var crow_root := Node3D.new()
+		crow_root.visible = false
+		wrist_pivot.add_child(crow_root)
+		var cb_shaft := MeshInstance3D.new()
+		var cb_box := BoxMesh.new(); cb_box.size = Vector3(0.028, 0.028, 0.56)
+		cb_shaft.mesh = cb_box; cb_shaft.material_override = red_crow_mat
+		cb_shaft.position = Vector3(0.0, 0.0, 0.18)
+		cb_shaft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		crow_root.add_child(cb_shaft)
+		var cb_hook := MeshInstance3D.new()
+		var hk_box := BoxMesh.new(); hk_box.size = Vector3(0.028, 0.09, 0.04)
+		cb_hook.mesh = hk_box; cb_hook.material_override = iron_mat
+		cb_hook.position = Vector3(0.0, -0.035, 0.45)
+		cb_hook.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		crow_root.add_child(cb_hook)
+		_hand_weapon_meshes["crowbar"] = crow_root
+
+		# 2. Railway Wrench mesh
+		var wr_root := Node3D.new()
+		wr_root.visible = false
+		wrist_pivot.add_child(wr_root)
+		var wr_shaft := MeshInstance3D.new()
+		var wr_box := BoxMesh.new(); wr_box.size = Vector3(0.032, 0.032, 0.48)
+		wr_shaft.mesh = wr_box; wr_shaft.material_override = iron_mat
+		wr_shaft.position = Vector3(0.0, 0.0, 0.15)
+		wr_shaft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		wr_root.add_child(wr_shaft)
+		var wr_jaw := MeshInstance3D.new()
+		var wj_box := BoxMesh.new(); wj_box.size = Vector3(0.055, 0.11, 0.08)
+		wr_jaw.mesh = wj_box; wr_jaw.material_override = iron_mat
+		wr_jaw.position = Vector3(0.0, 0.02, 0.39)
+		wr_jaw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		wr_root.add_child(wr_jaw)
+		_hand_weapon_meshes["railway_wrench"] = wr_root
+
+		# 3. Mechanical Tools / Spanner mesh
+		var mt_root := Node3D.new()
+		mt_root.visible = false
+		wrist_pivot.add_child(mt_root)
+		var mt_shaft := MeshInstance3D.new()
+		var mt_box := BoxMesh.new(); mt_box.size = Vector3(0.026, 0.026, 0.36)
+		mt_shaft.mesh = mt_box; mt_shaft.material_override = iron_mat
+		mt_shaft.position = Vector3(0.0, 0.0, 0.11)
+		mt_shaft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mt_root.add_child(mt_shaft)
+		_hand_weapon_meshes["mechanical_tools"] = mt_root
+
+		# 4. Police Baton mesh
+		var pb_root := Node3D.new()
+		pb_root.visible = false
+		wrist_pivot.add_child(pb_root)
+		var pb_shaft := MeshInstance3D.new()
+		var pb_box := BoxMesh.new(); pb_box.size = Vector3(0.030, 0.030, 0.50)
+		var pb_mat := StandardMaterial3D.new()
+		pb_mat.albedo_color = Color(0.09, 0.10, 0.12)
+		pb_mat.roughness = 0.45
+		pb_shaft.mesh = pb_box; pb_shaft.material_override = pb_mat
+		pb_shaft.position = Vector3(0.0, 0.0, 0.16)
+		pb_shaft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		pb_root.add_child(pb_shaft)
+		_hand_weapon_meshes["police_baton"] = pb_root
+
+		var wood_grip_mat := StandardMaterial3D.new()
+		wood_grip_mat.albedo_color = Color(0.28, 0.18, 0.10)
+		wood_grip_mat.roughness = 0.78
+
+		var gunmetal_mat := StandardMaterial3D.new()
+		gunmetal_mat.albedo_color = Color(0.11, 0.12, 0.13)
+		gunmetal_mat.roughness = 0.40
+		gunmetal_mat.metallic = 0.65
+
+		# 5. Kitchen Knife & Combat Knife meshes
+		for knife_id in ["kitchen_knife", "combat_knife"]:
+			var kn_root := Node3D.new()
+			kn_root.visible = false
+			wrist_pivot.add_child(kn_root)
+			var kn_blade := MeshInstance3D.new()
+			var kn_box := BoxMesh.new()
+			kn_box.size = Vector3(0.012, 0.036, 0.24 if knife_id == "kitchen_knife" else 0.28)
+			kn_blade.mesh = kn_box; kn_blade.material_override = iron_mat
+			kn_blade.position = Vector3(0.0, 0.0, 0.14)
+			kn_blade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			kn_root.add_child(kn_blade)
+			_hand_weapon_meshes[knife_id] = kn_root
+
+		# 6. Machete mesh
+		var mch_root := Node3D.new()
+		mch_root.visible = false
+		wrist_pivot.add_child(mch_root)
+		var mch_blade := MeshInstance3D.new()
+		var mch_box := BoxMesh.new(); mch_box.size = Vector3(0.014, 0.056, 0.44)
+		mch_blade.mesh = mch_box; mch_blade.material_override = iron_mat
+		mch_blade.position = Vector3(0.0, 0.01, 0.21)
+		mch_blade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mch_root.add_child(mch_blade)
+		_hand_weapon_meshes["machete"] = mch_root
+
+		# 7. Fire Axe mesh
+		var axe_root := Node3D.new()
+		axe_root.visible = false
+		wrist_pivot.add_child(axe_root)
+		var axe_haft := MeshInstance3D.new()
+		var ah_box := BoxMesh.new(); ah_box.size = Vector3(0.030, 0.034, 0.62)
+		axe_haft.mesh = ah_box; axe_haft.material_override = wood_grip_mat
+		axe_haft.position = Vector3(0.0, 0.0, 0.22)
+		axe_haft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		axe_root.add_child(axe_haft)
+		var axe_head := MeshInstance3D.new()
+		var hd_box := BoxMesh.new(); hd_box.size = Vector3(0.024, 0.16, 0.11)
+		axe_head.mesh = hd_box; axe_head.material_override = red_crow_mat
+		axe_head.position = Vector3(0.0, -0.04, 0.48)
+		axe_head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		axe_root.add_child(axe_head)
+		_hand_weapon_meshes["fire_axe"] = axe_root
+
+		# 8. 9mm Pistol mesh
+		var pst_root := Node3D.new()
+		pst_root.visible = false
+		wrist_pivot.add_child(pst_root)
+		var pst_slide := MeshInstance3D.new()
+		var ps_box := BoxMesh.new(); ps_box.size = Vector3(0.028, 0.046, 0.20)
+		pst_slide.mesh = ps_box; pst_slide.material_override = gunmetal_mat
+		pst_slide.position = Vector3(0.0, 0.02, 0.10)
+		pst_slide.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		pst_root.add_child(pst_slide)
+		_hand_weapon_meshes["pistol_9mm"] = pst_root
+
+		# 9. Hunting Rifle mesh
+		var rfl_root := Node3D.new()
+		rfl_root.visible = false
+		wrist_pivot.add_child(rfl_root)
+		var rfl_stock := MeshInstance3D.new()
+		var rs_box := BoxMesh.new(); rs_box.size = Vector3(0.034, 0.068, 0.44)
+		rfl_stock.mesh = rs_box; rfl_stock.material_override = wood_grip_mat
+		rfl_stock.position = Vector3(0.0, -0.01, 0.10)
+		rfl_stock.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		rfl_root.add_child(rfl_stock)
+		var rfl_barrel := MeshInstance3D.new()
+		var rb_box := BoxMesh.new(); rb_box.size = Vector3(0.022, 0.024, 0.56)
+		rfl_barrel.mesh = rb_box; rfl_barrel.material_override = gunmetal_mat
+		rfl_barrel.position = Vector3(0.0, 0.022, 0.46)
+		rfl_barrel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		rfl_root.add_child(rfl_barrel)
+		_hand_weapon_meshes["hunting_rifle"] = rfl_root
+
+	var l_idx := skeleton.find_bone("LowerArmL")
+	if l_idx >= 0:
+		_left_hand_attach = BoneAttachment3D.new()
+		_left_hand_attach.name = "LeftHandFlashlightAttachment"
+		_left_hand_attach.bone_name = "LowerArmL"
+		skeleton.add_child(_left_hand_attach)
+
+		_hand_flashlight_node = Node3D.new()
+		_hand_flashlight_node.position = Vector3(0.14, -0.24, 0.04)
+		_hand_flashlight_node.visible = false
+		_left_hand_attach.add_child(_hand_flashlight_node)
+
+		var fl_body_mat := StandardMaterial3D.new()
+		fl_body_mat.albedo_color = Color(0.10, 0.11, 0.12)
+		fl_body_mat.roughness = 0.50
+		var fl_mi := MeshInstance3D.new()
+		var fl_cyl := CylinderMesh.new()
+		fl_cyl.top_radius = 0.026; fl_cyl.bottom_radius = 0.020; fl_cyl.height = 0.18; fl_cyl.radial_segments = 8
+		fl_mi.mesh = fl_cyl; fl_mi.material_override = fl_body_mat
+		fl_mi.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		fl_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_hand_flashlight_node.add_child(fl_mi)
+
+		var lens_mat := StandardMaterial3D.new()
+		lens_mat.albedo_color = Color(1.0, 0.94, 0.76)
+		lens_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		var lens_mi := MeshInstance3D.new()
+		var lens_b := BoxMesh.new(); lens_b.size = Vector3(0.038, 0.038, 0.015)
+		lens_mi.mesh = lens_b; lens_mi.material_override = lens_mat
+		lens_mi.position = Vector3(0.0, 0.0, 0.095)
+		lens_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_hand_flashlight_node.add_child(lens_mi)
+
+
+func set_scavenge_hand_equipment(weapon_id: String, flashlight_lit: bool) -> void:
+	_equipped_weapon_id = weapon_id
+	_flashlight_hand_lit = flashlight_lit
+	for wid in _hand_weapon_meshes.keys():
+		var wn: Node3D = _hand_weapon_meshes[wid]
+		if wn != null:
+			wn.visible = (str(wid) == weapon_id and not is_hidden_in_spot)
+	if _hand_flashlight_node != null:
+		_hand_flashlight_node.visible = (flashlight_lit and not is_hidden_in_spot)
+
+
+func start_melee_attack_anim(armed: bool, target_x: float) -> bool:
+	if is_dead or _melee_anim_active:
+		return false
+	_target_yaw = PI * 0.5 if (target_x >= position.x) else -PI * 0.5
+	_facing_yaw = _target_yaw
+	if model_pivot != null:
+		model_pivot.rotation.y = _facing_yaw
+	_melee_anim_active = true
+	_melee_anim_elapsed = 0.0
+	_melee_anim_duration = 0.64 if armed else 0.54
+	_melee_impact_fired = false
+	_pending_melee_impact = false
+	_hit_recoil_timer = 0.0
+	_set_anim_time_scale(1.0)
+	_set_anim_state("melee_swing" if armed else "melee_punch")
+	return true
+
+
+func is_melee_anim_in_progress() -> bool:
+	return _melee_anim_active and not is_dead
+
+
+func consume_pending_melee_impact() -> bool:
+	if _pending_melee_impact:
+		_pending_melee_impact = false
+		return true
+	return false
+
+
+func play_hit_recoil_anim() -> void:
+	if is_dead:
+		return
+	# Interrupt early pre-impact windup if jarred by a zombie blow
+	if _melee_anim_active and not _melee_impact_fired and _melee_anim_elapsed < _melee_anim_duration * 0.30:
+		_melee_anim_active = false
+		_melee_anim_elapsed = 0.0
+	if not _melee_anim_active:
+		_hit_recoil_timer = 0.34
+		_set_anim_time_scale(1.0)
+		_set_anim_state("hit_recoil")
+
+
+func play_firearm_shot_recoil(target_x: float) -> void:
+	if is_dead:
+		return
+	_target_yaw = PI * 0.5 if (target_x >= position.x) else -PI * 0.5
+	_facing_yaw = _target_yaw
+	if model_pivot != null:
+		model_pivot.rotation.y = _facing_yaw
+	_melee_anim_active = false
+	_pending_melee_impact = false
+	_hit_recoil_timer = 0.24
+	_set_anim_time_scale(1.25)
+	_set_anim_state("hit_recoil")
+
+
+func set_hidden_in_spot(hidden: bool, spot_id: String = "") -> void:
+	is_hidden_in_spot = hidden
+	active_hiding_spot_id = spot_id if hidden else ""
+	if hidden:
+		cancel_current_action(false)
+		_action_queue.clear()
+		if survivor_key_light != null:
+			survivor_key_light.light_energy = 0.36
+		if contact_shadow != null:
+			contact_shadow.visible = false
+	else:
+		if survivor_key_light != null:
+			survivor_key_light.light_energy = 1.32
+		if contact_shadow != null:
+			contact_shadow.visible = true
 
 
 func _build_visibility_aids(char_height: float) -> void:
@@ -397,6 +797,8 @@ func set_away_on_expedition(away: bool, exp_id: String = "") -> void:
 		away_expedition_id = ""
 		_restore_from_anchor_pose(true)
 		_active_action.clear()
+		_melee_anim_active = false
+		_pending_melee_impact = false
 		_path.clear()
 		_action_queue.clear()
 		_current_speed = 0.0
@@ -482,6 +884,9 @@ func cancel_current_action(emit_signal: bool = true) -> void:
 		action_audio_phase.emit(cancelled_anim, "cancel")
 		if emit_signal:
 			action_cancelled.emit(lbl)
+	if _path.is_empty():
+		_melee_anim_active = false
+		_pending_melee_impact = false
 	_path.clear()
 	_set_destination_region("")
 	_current_speed = 0.0
@@ -561,8 +966,12 @@ func _begin_active_action(act: Dictionary) -> void:
 	var base_dur := float(_active_action.get("duration", 3.5))
 	var cat := str(_active_action.get("category", "general"))
 	var eff_dur: float = profile.get_effective_action_duration(base_dur, cat, energy, satiety, morale) if profile != null else base_dur
+	var anim_chk := str(_active_action.get("anim", "interact"))
+	if anim_chk != "sleep" and psych_state in ["tired", "exhausted"]:
+		eff_dur *= 1.24
 	_active_action["duration"] = eff_dur
 	_active_action["elapsed"] = 0.0
+	_sleep_hours_ticked_this_action = 0.0
 	_work_sfx_accum = 0.0
 
 	var anchors: Dictionary = _active_action.get("anchors", {})
@@ -646,6 +1055,21 @@ func step_controller(delta: float, time_scale: float, is_raining: bool, is_night
 			interaction_phase = InteractionPhase.NONE
 			_set_anim_state(_get_idle_anim())
 			_set_anim_time_scale(1.0)
+	elif _melee_anim_active:
+		var c_dt := delta * clampf(maxf(1.0, time_scale), 1.0, 2.2)
+		_melee_anim_elapsed += c_dt
+		if not _melee_impact_fired and (_melee_anim_elapsed / maxf(0.1, _melee_anim_duration)) >= 0.42:
+			_melee_impact_fired = true
+			_pending_melee_impact = true
+		if _melee_anim_elapsed >= _melee_anim_duration:
+			_melee_anim_active = false
+			_melee_anim_elapsed = 0.0
+			if _path.is_empty():
+				_set_anim_state(_get_idle_anim())
+	elif _hit_recoil_timer > 0.0:
+		_hit_recoil_timer = maxf(0.0, _hit_recoil_timer - delta * maxf(1.0, time_scale))
+		if _hit_recoil_timer <= 0.0 and _path.is_empty():
+			_set_anim_state(_get_idle_anim())
 	elif not _path.is_empty():
 		_step_movement(delta, maxf(1.0, time_scale))
 	elif not _active_action.is_empty():
@@ -657,15 +1081,18 @@ func step_controller(delta: float, time_scale: float, is_raining: bool, is_night
 		_current_speed = move_toward(_current_speed, 0.0, delta * 8.0)
 		interaction_phase = InteractionPhase.NONE
 		_set_anim_time_scale(1.0)
-		_idle_var_timer -= delta
-		if _idle_var_timer <= 0.0:
-			_idle_var_timer = 7.5 if _current_anim == "idle_glance" else 9.0
-			if energy >= 25.0:
-				_set_anim_state("idle_glance" if _current_anim == "idle" else "idle")
-			else:
-				_set_anim_state("exhausted_idle")
-		elif _current_anim != "idle" and _current_anim != "idle_glance" and _current_anim != "exhausted_idle":
-			_set_anim_state(_get_idle_anim())
+		if sneak_mode:
+			_set_anim_state("sneak_idle")
+		else:
+			_idle_var_timer -= delta
+			if _idle_var_timer <= 0.0:
+				_idle_var_timer = 7.5 if _current_anim == "idle_glance" else 9.0
+				if energy >= 25.0:
+					_set_anim_state("idle_glance" if _current_anim == "idle" else "idle")
+				else:
+					_set_anim_state("exhausted_idle")
+			elif _current_anim != "idle" and _current_anim != "idle_glance" and _current_anim != "exhausted_idle":
+				_set_anim_state(_get_idle_anim())
 
 	if model_pivot != null:
 		var turn_rate := 13.5 if _turn_timer > 0.0 else 10.5
@@ -689,8 +1116,8 @@ func _step_movement(delta: float, speed_scale: float) -> void:
 	var nom_walk: float = profile.get_walk_speed_mps()
 	var nom_run: float = profile.get_run_speed_mps()
 	var can_run: bool = _is_running and energy > 15.0 and health >= 45.0
-	var is_injured_gait: bool = (health < 45.0 or energy < 18.0)
-	var is_tired_gait: bool = (not is_injured_gait) and (not can_run) and (energy < 40.0)
+	var is_injured_gait: bool = (health < 45.0 or energy < 18.0 or psych_state in ["exhausted", "madness"])
+	var is_tired_gait: bool = (not is_injured_gait) and (not can_run) and (energy < 40.0 or psych_state == "tired")
 	var is_sad_gait: bool = (not is_injured_gait) and (not can_run) and (not is_tired_gait) and (morale < 40.0)
 	var desired_speed: float = nom_run if can_run else nom_walk
 
@@ -706,6 +1133,8 @@ func _step_movement(delta: float, speed_scale: float) -> void:
 		desired_speed *= 0.66
 	elif is_gangway:
 		desired_speed *= 0.86
+	elif sneak_mode and not can_run:
+		desired_speed *= 0.58
 
 	var to_next := next_pt - position
 	var dist := to_next.length()
@@ -747,6 +1176,10 @@ func _step_movement(delta: float, speed_scale: float) -> void:
 		ref_speed = nom_run
 		_set_anim_state("run")
 		_set_anim_time_scale((_current_speed / maxf(0.35, ref_speed)) * clampf(speed_scale, 1.0, 3.0))
+	elif sneak_mode:
+		ref_speed = nom_walk * 0.58
+		_set_anim_state("sneak_walk")
+		_set_anim_time_scale((_current_speed / maxf(0.30, ref_speed)) * clampf(speed_scale, 1.0, 3.0))
 	elif is_tired_gait:
 		ref_speed = nom_walk * 0.80
 		_set_anim_state("tired_walk")
@@ -806,12 +1239,19 @@ func _step_active_action(sim_dt: float) -> void:
 		action_audio_phase.emit(_action_main_anim, "loop")
 
 	if _action_main_anim == "sleep" and sim_dt > 0.0:
-		var extra_h := (2.4 / dur) * sim_dt
-		sleep_time_tick.emit(extra_h)
+		var rem_sleep_h := maxf(0.0, HALF_DAY_SLEEP_HOURS - _sleep_hours_ticked_this_action)
+		var extra_h := minf(rem_sleep_h, (HALF_DAY_SLEEP_HOURS / dur) * sim_dt)
+		if extra_h > 0.0:
+			_sleep_hours_ticked_this_action += extra_h
+			sleep_time_tick.emit(extra_h)
 
 	var prog := clampf(elapsed / dur, 0.0, 1.0)
 	action_progressed.emit(str(_active_action.get("display_label", _active_action.get("label", "Working"))), prog)
 	if elapsed >= dur:
+		if _action_main_anim == "sleep" and _sleep_hours_ticked_this_action < HALF_DAY_SLEEP_HOURS - 0.001:
+			var top_up_h := HALF_DAY_SLEEP_HOURS - _sleep_hours_ticked_this_action
+			_sleep_hours_ticked_this_action = HALF_DAY_SLEEP_HOURS
+			sleep_time_tick.emit(top_up_h)
 		_active_action["completed"] = true
 		var finished := _active_action.duplicate(true)
 		var exit_anim := _action_exit_anim
@@ -853,9 +1293,38 @@ func _step_survival_stats(game_hours: float, is_raining: bool, is_night: bool, c
 		morale_loss += 0.85
 	morale = clampf(morale - morale_loss * resilience_factor * game_hours, 0.0, 100.0)
 
-	# V0.6.0 Cabin Temperature & Hypothermia Physics
+	# V0.6.0 Cabin Temperature & Hypothermia Physics (+ V0.8.8 Untreated Infection Fever)
 	var in_bed := (_current_anim == "sleep" or _current_anim == "lie_down")
-	if cabin_temp_c < 10.0 and not in_bed:
+
+	# V0.9.0 Sleep Deprivation & Overwork -> Mệt mỏi (18h+) -> Kiệt sức (28h+) -> Điên loạn (40h+ or Morale <= 10%) -> Death
+	if in_bed:
+		hours_without_sleep = maxf(0.0, hours_without_sleep - game_hours * 2.5)
+		madness_hours = maxf(0.0, madness_hours - game_hours * 1.5)
+	else:
+		var overworking: bool = (energy < 25.0) and (is_busy() or activity_state == ActivityState.AWAY_SCAVENGING)
+		var awake_mult: float = 1.65 if overworking else (1.30 if energy < 25.0 else 1.0)
+		hours_without_sleep += game_hours * awake_mult
+	update_psych_state()
+
+	if psych_state == "exhausted" and not in_bed:
+		morale = clampf(morale - 2.4 * resilience_factor * game_hours, 0.0, 100.0)
+		update_psych_state()
+	if psych_state == "madness" and not in_bed:
+		energy = clampf(energy - 4.0 * game_hours, 0.0, 100.0)
+		madness_hours += game_hours
+		_hallucination_accum += game_hours
+		if _hallucination_accum >= 0.35:
+			_hallucination_accum = 0.0
+			var w_vi := get_random_hallucination_whisper(true)
+			var w_en := get_random_hallucination_whisper(false)
+			hallucination_whispered.emit(self, w_vi, w_en)
+	elif psych_state != "madness":
+		madness_hours = maxf(0.0, madness_hours - game_hours * 0.6)
+	var has_fever: bool = (infection > 12.0)
+	if has_fever:
+		var fever_target: float = lerpf(37.4, 39.2, clampf(infection / 85.0, 0.0, 1.0))
+		body_temp_c = move_toward(body_temp_c, maxf(body_temp_c, fever_target), 0.55 * game_hours)
+	elif cabin_temp_c < 10.0 and not in_bed:
 		var drop_rate := float(balance.cold_temp_drop_per_hour) + (10.0 - cabin_temp_c) * 0.095
 		body_temp_c = maxf(33.2, body_temp_c - drop_rate * game_hours)
 	elif cabin_temp_c >= 16.0 or in_bed:
@@ -880,17 +1349,26 @@ func _step_survival_stats(game_hours: float, is_raining: bool, is_night: bool, c
 	elif body_temp_c >= 35.4:
 		_hypo_warned = false
 
+	# V0.8.8 STRICT NO-AUTO-HEAL: Zero passive HP regeneration!
+	# Untreated bleeding and untreated infection slowly drain HP over time.
 	var hp_loss := 0.0
 	if satiety <= 0.1:
 		hp_loss += float(balance.starvation_health_loss_per_hour)
 	if hydration <= 0.1:
 		hp_loss += float(balance.dehydration_health_loss_per_hour)
+	if wound_state == "bleeding":
+		hp_loss += 1.65
 	if infection > 10.0:
-		hp_loss += float(balance.infection_health_loss_per_hour) * (infection / 50.0)
+		hp_loss += float(balance.infection_health_loss_per_hour) * maxf(0.35, infection / 45.0)
 	if body_temp_c < 35.0:
 		hp_loss += (35.2 - body_temp_c) * 5.2
+	if psych_state == "madness" and not in_bed:
+		hp_loss += 2.60
 	if hp_loss > 0.0:
 		health = clampf(health - hp_loss * game_hours, 0.0, 100.0)
+	if health >= 99.8 and infection <= 0.5 and wound_state != "bleeding":
+		wound_state = "none"
+		zombie_bite_count = 0
 
 	check_vital_death(game_hours)
 
@@ -903,10 +1381,14 @@ func _step_survival_stats(game_hours: float, is_raining: bool, is_night: bool, c
 func check_vital_death(game_hours: float = 0.0) -> bool:
 	if is_dead:
 		return true
+	update_psych_state()
 	if body_temp_c <= 34.0:
 		hypothermia_fatal_hours += maxf(game_hours, 0.05)
 	elif body_temp_c > 34.2:
 		hypothermia_fatal_hours = maxf(0.0, hypothermia_fatal_hours - game_hours)
+	if psych_state == "madness" and (madness_hours >= 6.0 or health <= 0.0):
+		mark_dead("madness")
+		return true
 	if health <= 0.0:
 		mark_dead("health")
 		return true
@@ -917,6 +1399,54 @@ func check_vital_death(game_hours: float = 0.0) -> bool:
 		mark_dead("hypothermia")
 		return true
 	return false
+
+
+func update_psych_state() -> String:
+	if is_dead:
+		return psych_state
+	if hours_without_sleep >= 40.0 or morale <= 10.0:
+		psych_state = "madness"
+	elif hours_without_sleep >= 28.0:
+		psych_state = "exhausted"
+	elif hours_without_sleep >= 18.0 or energy < 25.0:
+		psych_state = "tired"
+	else:
+		psych_state = "normal"
+	return psych_state
+
+
+func can_perform_complex_tasks() -> bool:
+	update_psych_state()
+	return (not is_dead) and (psych_state != "madness")
+
+
+func get_exhaustion_vignette_boost() -> float:
+	update_psych_state()
+	if psych_state == "madness":
+		return 0.36
+	elif psych_state == "exhausted":
+		return 0.24
+	return 0.0
+
+
+func get_random_hallucination_whisper(is_vi: bool) -> String:
+	var lines_vi: Array = [
+		"...Tiếng còi tàu trong sương... ai đang cào ngoài cửa sổ toa?...",
+		"...Đừng nhìn ra đường ray... bóng người đang đứng dưới mưa...",
+		"...Đầu tôi ong đặc quá... không cầm nổi cờ-lê nữa rồi...",
+		"...Tiếng thì thầm dưới sàn thép... chúng biết chúng ta ở đây...",
+	]
+	var lines_en: Array = [
+		"...Whistles in the fog... someone is scratching outside the carriage glass...",
+		"...Don't look at the tracks... shadows are standing in the rain...",
+		"...My skull is spinning... I can't hold the tools anymore...",
+		"...Whispers beneath the steel floor... they know we're inside...",
+	]
+	var arr: Array = lines_vi if is_vi else lines_en
+	var pick := str(arr[_hallucination_idx % arr.size()])
+	if not is_vi:
+		_hallucination_idx += 1
+	return pick
 
 
 func mark_dead(cause: String) -> void:
@@ -946,9 +1476,162 @@ func get_combat_power(inv: Node = null) -> float:
 	return maxf(8.0, base_dmg * (1.0 + trait_bonus) * stamina_mult)
 
 
+func apply_zombie_injury(hp_damage: float, base_inf_gain: float = 0.0, morale_penalty: float = 2.0) -> void:
+	if is_dead or hp_damage <= 0.0:
+		return
+	zombie_bite_count += 1
+	health = clampf(health - hp_damage, 0.0, 100.0)
+	if morale_penalty > 0.0:
+		morale = clampf(morale - morale_penalty, 0.0, 100.0)
+
+	# Heavy hit (>= 14 dmg), repeated bites (>= 2), or already wounded escalates to active Bleeding (`Chảy máu`)
+	if hp_damage >= 14.0 or zombie_bite_count >= 2 or wound_state == "light_wound" or wound_state == "bleeding" or health < 65.0:
+		wound_state = "bleeding"
+	else:
+		wound_state = "light_wound"
+
+	var inf_add: float = maxf(0.0, base_inf_gain)
+	if (hp_damage >= 15.0 or zombie_bite_count >= 2) and inf_add < 12.0 and base_inf_gain > 0.0:
+		inf_add = 14.0
+	if inf_add > 0.0:
+		infection = clampf(infection + inf_add, 0.0, 100.0)
+
+	check_vital_death(0.0)
+	stats_changed.emit()
+
+
+func apply_medical_item(item_id: String, med_mult: float = 1.0) -> Dictionary:
+	var hp_before: float = health
+	var inf_before: float = infection
+	var eff: float = maxf(0.5, med_mult)
+	match item_id:
+		"bandage":
+			if wound_state != "none" or health < 99.5:
+				wound_state = "bandaged"
+			health = clampf(health + 25.0 * eff, 0.0, 100.0)
+			if infection > 0.0 and infection <= 8.0:
+				infection = maxf(0.0, infection - 5.0 * eff)
+		"field_medkit":
+			if wound_state != "none" or health < 99.5:
+				wound_state = "bandaged"
+			health = clampf(health + 60.0 * eff, 0.0, 100.0)
+			infection = clampf(infection - 30.0 * eff, 0.0, 100.0)
+			morale = clampf(morale + 5.0, 0.0, 100.0)
+		"antibiotics":
+			infection = 0.0
+			if body_temp_c > 36.7:
+				body_temp_c = maxf(36.6, body_temp_c - 1.4)
+		"surgical_alcohol":
+			infection = clampf(infection - 60.0 * eff, 0.0, 100.0)
+			if infection < 4.0:
+				infection = 0.0
+			if body_temp_c > 36.7 and infection <= 5.0:
+				body_temp_c = maxf(36.6, body_temp_c - 0.9)
+		"painkillers":
+			energy = clampf(energy + 12.0, 0.0, 100.0)
+			morale = clampf(morale + 14.0, 0.0, 100.0)
+			madness_hours = maxf(0.0, madness_hours - 2.5)
+			hours_without_sleep = maxf(0.0, hours_without_sleep - 4.0)
+			update_psych_state()
+		"herbal_tea":
+			energy = clampf(energy + 15.0, 0.0, 100.0)
+			morale = clampf(morale + 14.0, 0.0, 100.0)
+			madness_hours = maxf(0.0, madness_hours - 2.5)
+			hours_without_sleep = maxf(0.0, hours_without_sleep - 4.0)
+			update_psych_state()
+			if body_temp_c < 36.6:
+				body_temp_c = minf(36.8, body_temp_c + 0.8)
+		_:
+			var def: Dictionary = ItemDB.get_item(item_id)
+			var d: Dictionary = {}
+			if def.has("satiety"): d["satiety"] = float(def["satiety"])
+			if def.has("hydration"): d["hydration"] = float(def["hydration"])
+			if def.has("energy"): d["energy"] = float(def["energy"])
+			if def.has("morale"): d["morale"] = float(def["morale"])
+			if def.has("temp_boost"): d["temp_boost"] = float(def["temp_boost"])
+			apply_stat_delta(d)
+	if health >= 99.8:
+		wound_state = "none"
+		zombie_bite_count = 0
+	stats_changed.emit()
+	return {
+		"hp_before": hp_before,
+		"hp_after": health,
+		"inf_before": inf_before,
+		"inf_after": infection,
+		"wound_state": wound_state,
+	}
+
+
+func can_heal_from_bed_rest() -> bool:
+	if is_dead or health >= 99.9:
+		return false
+	if wound_state == "bleeding" or wound_state == "light_wound":
+		return false
+	if infection > 10.0:
+		return false
+	if satiety <= 10.0:
+		return false
+	return true
+
+
+func apply_bed_rest_recovery(energy_gain: float, morale_gain: float, hp_heal_amount: float = 16.0, clear_sleep_deprivation: bool = true) -> Dictionary:
+	var hp_before: float = health
+	energy = clampf(energy + energy_gain, 0.0, 100.0)
+	morale = clampf(morale + morale_gain, 0.0, 100.0)
+	if clear_sleep_deprivation:
+		hours_without_sleep = 0.0
+		madness_hours = 0.0
+	update_psych_state()
+	if body_temp_c < 36.6 and infection <= 12.0:
+		body_temp_c = minf(36.6, body_temp_c + 0.45)
+	var healed_hp: float = 0.0
+	if can_heal_from_bed_rest() and hp_heal_amount > 0.0:
+		health = clampf(health + hp_heal_amount, 0.0, 100.0)
+		healed_hp = health - hp_before
+		if health >= 99.8:
+			wound_state = "none"
+			zombie_bite_count = 0
+	stats_changed.emit()
+	return {
+		"hp_before": hp_before,
+		"hp_after": health,
+		"healed_hp": healed_hp,
+		"wound_state": wound_state,
+		"psych_state": psych_state,
+		"hours_without_sleep": hours_without_sleep,
+	}
+
+
+func get_wound_badge_text() -> String:
+	var vi: bool = TranslationServer.get_locale().begins_with("vi")
+	update_psych_state()
+	if psych_state == "madness":
+		return "⚠ ĐIÊN LOẠN (Thức %.0fh / Suy sụp — Cần ngủ trên giường ngay kẻo tử vong!)" % hours_without_sleep if vi else "⚠ MADNESS (Awake %.0fh / Breakdown — Sleep in Bed immediately or perish!)" % hours_without_sleep
+	if wound_state == "bleeding":
+		return "⚠ Chảy máu (Không tự hồi — Cần băng gạc ngay!)" if vi else "⚠ Bleeding (No auto-heal — Bandage required!)"
+	if infection > 10.0:
+		return ("⚠ Nhiễm trùng %.0f%% (Gây sốt & tụt máu — Cần kháng sinh/cồn)" % infection) if vi else ("⚠ Infected %.0f%% (Fever & HP drain — Needs antibiotics)" % infection)
+	if psych_state == "exhausted":
+		return ("⚠ Kiệt sức (Thức %.0fh liên tục — Tinh thần suy sụp nhanh, cần ngủ)" % hours_without_sleep) if vi else ("⚠ Exhausted (Awake %.0fh — Rapid morale drop, sleep needed)" % hours_without_sleep)
+	if wound_state == "light_wound" or (health < 99.5 and wound_state == "none"):
+		return "Vết thương (Không tự hồi — Cần băng gạc/nghỉ ngơi)" if vi else "Wounded (No auto-heal — Needs bandage/bed rest)"
+	if wound_state == "bandaged" and health < 99.5:
+		return "Đã băng bó (Nghỉ trên giường để hồi phục Máu)" if vi else "Bandaged (Rest in Bed to recover HP)"
+	if psych_state == "tired":
+		return ("Mệt mỏi (Thức %.0fh — Di chuyển & chế tạo chậm)" % hours_without_sleep) if vi else ("Tired (Awake %.0fh — Slower movement & crafting)" % hours_without_sleep)
+	return ""
+
+
 func apply_stat_delta(deltas: Dictionary) -> void:
 	if deltas.has("health"):
-		health = clampf(health + float(deltas["health"]), 0.0, 100.0)
+		var dh: float = float(deltas["health"])
+		health = clampf(health + dh, 0.0, 100.0)
+		if dh < -0.5 and wound_state == "none":
+			wound_state = "light_wound"
+		elif health >= 99.8 and wound_state != "bleeding":
+			wound_state = "none"
+			zombie_bite_count = 0
 	if deltas.has("satiety"):
 		satiety = clampf(satiety + float(deltas["satiety"]), 0.0, 100.0)
 	if deltas.has("hydration"):
@@ -966,19 +1649,36 @@ func apply_stat_delta(deltas: Dictionary) -> void:
 
 func get_physical_condition() -> String:
 	var tags: Array[String] = []
-	if health < 45.0: tags.append(tr("COND_INJURED"))
-	if infection > 15.0: tags.append(tr("COND_SICK"))
+	var vi: bool = TranslationServer.get_locale().begins_with("vi")
+	if wound_state == "bleeding":
+		tags.append("Chảy máu" if vi else "Bleeding")
+	elif wound_state == "bandaged" and health < 99.5:
+		tags.append("Đã băng bó" if vi else "Bandaged")
+	elif wound_state == "light_wound" or health < 85.0:
+		tags.append(("Vết thương nhẹ" if health >= 45.0 else tr("COND_INJURED")) if vi else ("Light Wound" if health >= 45.0 else tr("COND_INJURED")))
+	if infection > 10.0:
+		tags.append("Nhiễm trùng" if vi else "Infected")
 	if hydration < 30.0: tags.append(tr("COND_THIRSTY"))
 	if satiety < 30.0: tags.append(tr("COND_HUNGRY"))
-	if energy < 25.0: tags.append(tr("COND_EXHAUSTED"))
-	elif energy < 58.0: tags.append(tr("COND_TIRED"))
-	elif energy >= 88.0 and tags.is_empty(): tags.append(tr("COND_WELL_RESTED"))
+	update_psych_state()
+	if psych_state == "madness":
+		tags.append("Điên loạn" if vi else "Madness")
+	elif psych_state == "exhausted" or energy < 25.0:
+		tags.append(tr("COND_EXHAUSTED"))
+	elif psych_state == "tired" or energy < 58.0:
+		tags.append(tr("COND_TIRED"))
+	elif energy >= 88.0 and tags.is_empty():
+		tags.append(tr("COND_WELL_RESTED"))
 	if body_temp_c < 35.0: tags.append(tr("COND_HYPOTHERMIA"))
 	elif body_temp_c < 35.8: tags.append(tr("COND_CHILLED"))
 	return ", ".join(tags) if not tags.is_empty() else tr("COND_STABLE")
 
 
 func get_mental_condition() -> String:
+	update_psych_state()
+	var vi: bool = TranslationServer.get_locale().begins_with("vi")
+	if psych_state == "madness":
+		return "Điên loạn" if vi else "Madness"
 	if morale >= 75.0:
 		return tr("MENTAL_RESOLVED")
 	elif morale >= 50.0:
@@ -1025,6 +1725,8 @@ func is_busy() -> bool:
 
 
 func _get_idle_anim() -> String:
+	if sneak_mode:
+		return "sneak_idle"
 	return "exhausted_idle" if energy < 25.0 else "idle"
 
 
@@ -1078,6 +1780,11 @@ func export_save_data() -> Dictionary:
 		"morale": morale,
 		"infection": infection,
 		"body_temp_c": body_temp_c,
+		"wound_state": wound_state,
+		"zombie_bite_count": zombie_bite_count,
+		"hours_without_sleep": hours_without_sleep,
+		"madness_hours": madness_hours,
+		"psych_state": psych_state,
 		"is_dead": is_dead,
 		"death_cause": death_cause,
 		"hypothermia_fatal_hours": hypothermia_fatal_hours,
@@ -1094,12 +1801,21 @@ func import_save_data(data: Dictionary) -> void:
 	morale = clampf(float(data.get("morale", morale)), 0.0, 100.0)
 	infection = clampf(float(data.get("infection", infection)), 0.0, 100.0)
 	body_temp_c = clampf(float(data.get("body_temp_c", body_temp_c)), 33.2, 40.0)
+	wound_state = str(data.get("wound_state", "light_wound" if health < 99.0 else "none"))
+	zombie_bite_count = maxi(0, int(data.get("zombie_bite_count", 0)))
+	hours_without_sleep = maxf(0.0, float(data.get("hours_without_sleep", 0.0)))
+	madness_hours = maxf(0.0, float(data.get("madness_hours", 0.0)))
+	psych_state = str(data.get("psych_state", "normal"))
+	update_psych_state()
 	is_dead = bool(data.get("is_dead", false))
 	death_cause = str(data.get("death_cause", ""))
 	hypothermia_fatal_hours = float(data.get("hypothermia_fatal_hours", 0.0))
 	activity_state = clampi(int(data.get("activity_state", ActivityState.IDLE)), 0, ActivityState.AWAY_SCAVENGING)
 	away_expedition_id = str(data.get("away_expedition_id", ""))
 	_active_action.clear()
+	if _path.is_empty():
+		_melee_anim_active = false
+		_pending_melee_impact = false
 	_path.clear()
 	_action_queue.clear()
 	_action_intro_timer = 0.0

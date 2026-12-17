@@ -33,6 +33,8 @@ var active_generator_count: int = 0
 
 var exterior_temp_c: float = 5.0
 var cabin_temp_c: float = 16.5
+var large_stove_heat_bonus_c: float = 0.0
+var electrical_fault_active: bool = false
 
 
 func reset_for_new_game() -> void:
@@ -45,6 +47,7 @@ func reset_for_new_game() -> void:
 	active_generator_count = 0
 	exterior_temp_c = 5.0
 	cabin_temp_c = 16.5
+	electrical_fault_active = false
 	utilities_changed.emit()
 
 
@@ -65,6 +68,8 @@ func set_generators_master(enabled: bool, constr_mgr: Node = null) -> void:
 
 
 func get_station_efficiency_mult() -> float:
+	if electrical_fault_active:
+		return 0.0
 	return 0.50 if is_overloaded else 1.0
 
 
@@ -108,7 +113,7 @@ func step_utilities(
 	var gen_kw := 0.0
 	var gen_fuel_burn_per_h := 0.0
 	var active_gens := 0
-	var stove_heat_bonus := 0.0
+	var stove_heat_bonus := large_stove_heat_bonus_c
 
 	if constr_mgr != null:
 		for uid in constr_mgr.instances.keys():
@@ -131,6 +136,8 @@ func step_utilities(
 
 	active_generator_count = active_gens
 	supply_kw = maxf(0.25, loco_kw + gen_kw)
+	if electrical_fault_active:
+		supply_kw = maxf(0.15, supply_kw * 0.35)
 
 	# 2. Power Demand (kW)
 	var draw := 0.45  # Living carriage baseline circuits
@@ -168,7 +175,9 @@ func step_utilities(
 	exterior_temp_c = compute_exterior_temp(env_id, wmode, ph)
 
 	var heat_power_eff := 0.50 if is_overloaded else (0.25 if silent_running else 1.0)
-	if elec_health < 20.0:
+	if electrical_fault_active:
+		heat_power_eff = 0.0
+	elif elec_health < 20.0:
 		heat_power_eff *= 0.55
 	var target_cabin := _compute_target_cabin_temp(eng_on, moving, heat_power_eff) + stove_heat_bonus
 

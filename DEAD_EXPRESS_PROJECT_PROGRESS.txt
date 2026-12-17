@@ -1,0 +1,188 @@
+================================================================================
+DEAD EXPRESS — COMPLETE PROJECT PROGRESS & TECHNICAL STATUS REPORT
+================================================================================
+Generated:       2026-12-17 08:43 (+07:00)
+Project Root:    /storage/emulated/0/Download/Dead Express/
+Current Version: v0.8.5 (versionCode = 30)
+Package ID:      com.seaw.deadexpress
+Engine & Target: Godot 4.7.2.stable (GL Compatibility / Mobile)
+Target Device:   Samsung Galaxy Z Fold 6 (ARM64-v8a, Landscape, 60 FPS, 100% Offline)
+Localization:    Vietnamese (Default) + English (Live Toggle)
+Git Repository:  https://github.com/Seaw25-dong/dead_express
+Latest APK:      /storage/emulated/0/Download/Dead Express/BUILDS/DEAD_EXPRESS_v0.8.5.apk (163 MB)
+Latest SHA-256:  0be1c03be71460b7d9b174095a9001f463c4a9765736341ca91905ab1aaa8b91
+QA Test Status:  PASS — 222 / 222 Automated Checks Passed (0 Failures, 0 Leaks)
+================================================================================
+
+1. EXECUTIVE SUMMARY
+--------------------------------------------------------------------------------
+DEAD EXPRESS has progressed from an early single-carriage prototype (v0.1.0) into
+a full 3D/2.5D cutaway railway survival base & real-time scavenging game inspired
+by This War of Mine (v0.8.5):
+- Permanent 8-Unit Mobile Train Base (Locomotive + 7 Double-Deck Carriages,
+  15 walkable onboard regions, 4-layer 2.5D exterior wasteland parallax).
+- Multi-Survivor Party System (up to 6 survivors, autonomous daytime AI tasks,
+  cabin power & heating grid, hypothermia/infection/morale/starvation survival,
+  Lv.2 station upgrades, TWOM scarcity bartering, zombie train-breach defense,
+  moral dilemmas, and Day-100 / Settlement Reserves victory & Game Over dossiers).
+- City-by-City Base Loop across all 9 Railway Cities (4–6 persistent Districts
+  per City = 47 Districts total, 24/7 continuous hourly clock, TWOM kg-bounded
+  backpack loadout trade-offs, and City Departure Gates).
+- Real-Time 2.5D Playable Scavenging across ALL 6 Auto-Discovered 4-Layer
+  Diorama Locations (Gas Station, 4F Hospital, 4F Apartment, Night Supermarket,
+  3F Police Station, Night Mechanical Workshop) with wide diorama camera framing,
+  seamless full-width tiled railway foreground, normal-relief dynamic lighting,
+  strict room Fog of War, 4 height-matched Tripo 3D zombie variants (<= 3,500
+  tris), 0.58x stealth & floor sound ripples, 2.5s door peeking, 4.0s crowbar
+  door prying, and synchronized 42%-hit-frame visceral melee combat.
+
+================================================================================
+2. CODEBASE & ASSET INVENTORY (LIVE V0.8.5 METRICS)
+================================================================================
+Total Source / Shader / Scene Files: 94 files (47,621 Lines of Code)
+  - scenes/       :  1 file  (     6 LOC) — main.tscn entry point
+  - scripts/      :  6 files ( 9,209 LOC) — main orchestrator, survivor controller,
+                                            camera rig, 2.5D exterior world,
+                                            7-tab settings menu, perf overlay
+  - systems/      : 37 files (19,405 LOC) — train assembly/nav, party & AI, power
+                                            & heating, city/district loop, 2.5D
+                                            scavenge session/builder/nav/lighting/
+                                            camera/AI, Tripo zombie unit, audio,
+                                            trading, threat/breach, save schema v8
+  - ui/           : 23 files ( 8,538 LOC) — main menu, dossiers, minimap, city
+                                            map & loadout panel, minimalist TWOM
+                                            scavenge HUD, loot transfer overlay,
+                                            door popover, trading/party/power/
+                                            breach/endgame panels, QA debug panel
+  - data/         : 10 files ( 5,136 LOC) — 9 cities & 47 districts, 27 items &
+                                            recipes, 9 buildable Lv.1–Lv.2
+                                            stations, survivor profiles, railway
+                                            graph, events, dialogues, balance
+  - localization/ :  1 file  ( 1,046 LOC) — full bilingual VI (default) + EN table
+  - shaders/      : 15 files (   750 LOC) — diorama normal-relief lit plate, room
+                                            fog shroud, Tripo zombie wet-grime PBR
+                                            + inverted-hull outline, weathered
+                                            surfaces, vignette/grain, rail/ground
+  - tests/        :  1 file  ( 3,531 LOC) — 222 end-to-end deterministic checks
+
+Imported Scavenge Art & 3D Character Assets:
+  - 6 Complete 4-Layer Dioramas (res://assets/scavenge_art/<location_id>/):
+      1. gas_station    (Tram_xang, 2 stories, Overcast Day, 2304x988 + normal)
+      2. hospital       (Benh_vien, 4 stories, Overcast Rain, 2304x1296 + normal)
+      3. apartment      (Khu_chung_cu_do_nat, 4 stories, Overcast Rain, 2304x988)
+      4. supermarket    (Sieu_thi_bo_hoang, 2 stories, Dark Night, 2304x988)
+      5. police_station (Tram_canh_sat, 3 stories, Overcast Rain, 2304x988)
+      6. workshop       (Xuong_co_khi, 2 stories, Dark Night, 2304x988)
+      + Shared seamless foreground rail: res://assets/scavenge_art/shared/scavenge_rail_fg.png
+  - 4 Decimated & 15-Bone Rigged Tripo 3D Zombies (res://assets/characters/zombies/):
+      1. zombie_character.glb (99,812 -> 2,784 tris, 720.4 KB, 98.8–99.0% surv height)
+      2. zombie_doctor.glb    (97,726 -> 2,770 tris, 702.0 KB, 98.8–99.0% surv height)
+      3. zombie_man.glb       (98,608 -> 2,794 tris, 689.6 KB, 98.8–99.0% surv height)
+      4. zombie_soldier.glb   (99,830 -> 2,790 tris, 638.0 KB, 98.8–99.0% surv height)
+
+================================================================================
+3. CHRONOLOGICAL MILESTONE PROGRESSION (v0.1.0 -> v0.8.5)
+================================================================================
+[DONE] v0.1.0 – v0.3.0 | Core Cutaway Prototype & Basic Survival
+  - Side-view orthographic 3D cutaway train prototype, tap-to-move survivor,
+    basic day/night clock, diesel locomotive controls, and Android ARM64 export.
+
+[DONE] v0.4.0 – v0.4.3 | Multi-System Railway Survival & Camera Gesture Overhaul
+  - Shared train + personal kg inventory, cooking/crafting stations, 9-node
+    railway network graph, radio/travel events, character select (Tomasz & Elena),
+    intro sequence, bilingual VI/EN localization, and Android touch gesture state
+    machine (eliminating single-finger zoom bugs).
+
+[DONE] v0.5.0 – v0.5.2 | Immersion, 30-Clip Skeletal Animations & Multi-Bus Audio
+  - Authoritative post-midnight calendar/sleep accounting (DE-01), expedition
+    status sync (DE-02), Folded/Unfolded nameplate projection (DE-03), 100%
+    localized journal (DE-04), 9-stage smooth furniture anchor interactions, and
+    8-bus procedural offline PCM audio engine (22,050 Hz).
+
+[DONE] v0.5.3 – v0.5.3.2-ANIM | Permanent 8-Unit Mobile Base & 4-Layer Exterior
+  - Expanded train to permanent 8-unit consist (15 walkable regions + 7 collided
+    gangways + collapsible 8-unit minimap), free-placement onboard construction
+    (9 stations), 4-layer 2.5D pooled exterior biome streamer (8 biomes), APK
+    asset pruning, and v5 save schema.
+
+[DONE] v0.6.0 ("The Living Express") | Multi-Survivor Party, Grid, Trading & Breach
+  - Up to 6-survivor active party + recruitment + autonomous daytime AI roles.
+  - Electrical Power & Cabin Heating Grid (kW load/breaker priority, hypothermia).
+  - Lv.2 station upgrades, TWOM scarcity bartering & Fairness Meter, zombie threat
+    accumulation & real-time carriage barricade breach defense, moral dilemmas,
+    and Day-100 / Settlement Reserves Victory + Game Over dossiers (Save v7).
+
+[DONE] v0.6.1 | City-by-City Base Loop & 24/7 Loadout Scavenging
+  - Transformed railway nodes into 9 persistent Cities (4–6 Districts per City)
+    with depletion % (0–100% -> CLEARED), City Departure Gates (Fuel, Engine >=40%,
+    route blockers), 24/7 continuous hourly scavenging, Day vs. Night risk
+    modifiers, TWOM kg loadout preparation, and Save v7->v8 migration.
+
+[DONE] v0.7.0 | Real-Time 2.5D Playable "This War of Mine" Scavenging
+  - Replaced text-modal scavenging with real-time 2.5D side-view playable levels
+    sharing the train's orthographic tap-to-walk / double-tap-to-run controls.
+  - Added multi-floor room/stair/door navigation, Fog of War, directional
+    flashlight cone, sound ripples, shadow hiding spots, patrolling 3D zombies,
+    radial loot searching + side-by-side backpack kg transfer, and physical Exit
+    Zone extraction while the parked train base ticks live.
+
+[DONE] v0.7.1 – v0.8.0 | Scavenge Death Flow, TWOM Horror Lighting & Atmosphere
+  - Fixed scavenge HP<=0 / infection / hypothermia death flow (0.8s collapse,
+    loot forfeiture, Survivor Lost dossier + crew morale shock, or full Game Over
+    dossier if sole survivor).
+  - Added combat touch priority (<3.5m) & double-tap flee disengage, flickering
+    emergency amber lamps, dusty volumetric flashlight cone, exterior rain, and
+    moody vignette/grain grading.
+
+[DONE] v0.8.3 | 4-Layer Diorama Pipeline, Height-Matched Tripo Zombies & 42% Combat
+  - Integrated 4-layer normal-lit diorama architecture, auto-decimated & 15-bone
+    rigged all 4 Tripo zombie GLBs normalized to 98%–103% of survivor height,
+    added 0.58x sneak gait + flat floor-projected golden-amber sound ripples,
+    3D right-hand weapons + left-hand flashlight, zero-ghost-damage synchronized
+    42%-impact-frame melee strikes + hit-stop/recoil, and borderless cinematic HUD.
+
+[DONE] v0.8.5 (CURRENT) | Wide Camera/Rail, All 6 Maps, Fog/Z-Order & Door/Combat Fixes
+  - Wide Diorama Camera (+28% pullback, raised target Y) + strict Layer 1 Backdrop
+    frustum clamping across Z Fold 6 23:9 cover & 2160x1856 unfolded screens.
+  - Full-width horizontally tiled shared foreground rail (128% of Backdrop width)
+    at Z = +1.45m across all maps.
+  - Auto-discovered, cleaned, normal-mapped, and unlocked ALL 6 scavenging
+    locations (gas_station 2F, hospital 4F, apartment 4F, supermarket 2F,
+    police_station 3F, workshop 2F) with per-location navigation & themed loot.
+  - Strict interior-fitted room Fog of War shrouds, sound-ripple & nameplate
+    Z-order clipping, working starting flashlight ([Bật đèn]/[Tắt đèn]), zero
+    through-door/cross-floor zombie damage, 0.22s red blood vignette + 0.14
+    camera shake + hurt SFX, 2.5s door-peek vision cone + lurking zombie red
+    '?' silhouette, and 4.0s crowbar/lockpick door prying (5.5m sound ripple).
+
+================================================================================
+4. EXPORTED ANDROID BUILD HISTORY (BUILDS/)
+================================================================================
+  - DEAD_EXPRESS_v0.1.0.apk        ( 42 MB) — Initial prototype
+  - DEAD_EXPRESS_v0.3.0.apk        ( 70 MB) — Early survival loop
+  - DEAD_EXPRESS_v0.4.0..v0.4.3    (93–95 MB) — Railway graph, events, camera fix
+  - DEAD_EXPRESS_v0.5.0..v0.5.2    ( 95 MB) — DE-01..04, 30 anims, 8-bus audio
+  - DEAD_EXPRESS_v0.5.3..v0.5.3.2  (120–215 MB) — 8-unit base & 2.5D exterior
+  - DEAD_EXPRESS_v0.6.0.apk        (117 MB, vCode 20) — The Living Express
+  - DEAD_EXPRESS_v0.6.1.apk        (117 MB, vCode 21) — City Loop & 24/7 Loadout
+  - DEAD_EXPRESS_v0.7.0.apk        (118 MB, vCode 22) — Playable 2.5D Scavenging
+  - DEAD_EXPRESS_v0.7.1.apk        (118 MB, vCode 23) — Scavenge Death & Polish
+  - DEAD_EXPRESS_v0.8.0.apk        (118 MB, vCode 25) — Cinematic TWOM Overhaul
+  - DEAD_EXPRESS_v0.8.3.apk        (134 MB, vCode 28) — Diorama & Tripo Zombies
+  - DEAD_EXPRESS_v0.8.5.apk        (163 MB, vCode 30) — All 6 Maps & Combat/Cam Fixes
+
+================================================================================
+5. RECOMMENDED NEXT STEPS / UPCOMING ROADMAP (v0.9.0 -> v1.0.0)
+================================================================================
+  1. On-Device Galaxy Z Fold 6 Playtest & Thermal/FPS Profiling:
+     - Validate touch marker ergonomics, wide diorama zoom comfort, and sustained
+       60 FPS frame-times on both Cover (23:9) and Unfolded (2160x1856) screens.
+  2. Carriage 2–6 GLB Mesh Optimization & Dedicated Carriage 7 Mesh:
+     - Decimate high-poly carriage_2..6.glb (~290K tris -> <= 15K tris each) to
+       cut APK size by ~55 MB and further reduce Full Train Overview draw load.
+  3. Ranged Weapons, Friendly NPC / Bandit Encounters Inside 2.5D Dioramas:
+     - Utilize looted 9mm Service Ammo & Tactical Vests for optional high-noise
+       firearms and live in-level Trader / Recruitable Survivor encounters.
+  4. Git Commit & Tag Sync:
+     - Stage, commit, and tag v0.8.5 to https://github.com/Seaw25-dong/dead_express.
+================================================================================

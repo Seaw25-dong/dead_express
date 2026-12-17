@@ -1,0 +1,16 @@
+{
+  "source_dir": "/storage/emulated/0/Download/Dead Express/BACKGROUNDS/Tram_xang",
+  "original_size": [
+    3141,
+    1280
+  ],
+  "processed_size": [
+    2560,
+    1044
+  ],
+  "discovered_files": {
+    "backdrop": "Gas_station_backdrop.png",
+    "building": "Gas_station_building.png",
+    "rail_fg": "Scavenge_rail_fg.png"
+  }
+}

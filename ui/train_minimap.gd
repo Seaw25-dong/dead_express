@@ -14,6 +14,8 @@ signal previous_cam_requested
 signal rename_carriage_requested(car_id: String, new_name: String)
 
 var _expanded: bool = false
+var _embedded_mode: bool = false
+var _top_row: HBoxContainer
 var _toggle_btn: Button
 var _body_box: VBoxContainer
 var _units_row: HBoxContainer
@@ -33,42 +35,38 @@ var _st_selected: StyleBoxFlat
 var _st_survivor: StyleBoxFlat
 
 
+const UITheme := preload("res://ui/ui_theme.gd")
+
 func _ready() -> void:
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.04, 0.046, 0.056, 0.92)
-	st.border_color = Color(0.64, 0.56, 0.42, 0.78)
-	st.set_border_width_all(1)
-	st.border_width_left = 3
-	st.set_corner_radius_all(4)
-	st.set_content_margin_all(8)
-	add_theme_stylebox_override("panel", st)
+	add_theme_stylebox_override("panel", UITheme.make_gunmetal_panel(UITheme.COLOR_STEEL_BORDER, 6, 9, 7, Color(0.065, 0.080, 0.095, 0.88)))
 	_init_unit_styles()
 	_build_ui()
+	UITheme.style_tactile_button(_toggle_btn, UITheme.FONT_SMALL, false, false, 5, 10, 5)
+	UITheme.style_tactile_button(_prev_cam_btn, UITheme.FONT_SMALL, false, false, 5, 10, 5)
 
 
 func _init_unit_styles() -> void:
-	_st_default = StyleBoxFlat.new()
-	_st_default.bg_color = Color(0.08, 0.09, 0.105, 0.94)
-	_st_default.border_color = Color(0.42, 0.45, 0.48, 0.65)
-	_st_default.set_border_width_all(1)
-	_st_default.set_corner_radius_all(3)
-	_st_default.content_margin_left = 6
-	_st_default.content_margin_right = 6
+	_st_default = UITheme.make_slot_card_style(false, false, 6, 4, 2)
+	_st_viewed = UITheme.make_slot_card_style(true, false, 6, 4, 2)
+	_st_selected = UITheme.make_slot_card_style(false, false, 6, 4, 2)
+	_st_selected.border_color = Color(0.66, 0.66, 0.66, 1.0)
+	_st_survivor = UITheme.make_slot_card_style(false, false, 6, 4, 2)
+	_st_survivor.bg_color = Color(0.14, 0.14, 0.14, 1.0)
+	_st_survivor.border_color = UITheme.COLOR_BORDER_ACTIVE
 
-	_st_viewed = _st_default.duplicate()
-	_st_viewed.bg_color = Color(0.22, 0.17, 0.08, 0.96)
-	_st_viewed.border_color = Color(0.96, 0.78, 0.40, 0.98)
-	_st_viewed.set_border_width_all(2)
 
-	_st_selected = _st_default.duplicate()
-	_st_selected.bg_color = Color(0.14, 0.135, 0.12, 0.96)
-	_st_selected.border_color = Color(0.88, 0.86, 0.78, 0.90)
-	_st_selected.set_border_width_all(2)
-
-	_st_survivor = _st_default.duplicate()
-	_st_survivor.bg_color = Color(0.08, 0.18, 0.12, 0.96)
-	_st_survivor.border_color = Color(0.46, 0.88, 0.58, 0.96)
-	_st_survivor.set_border_width_all(2)
+func set_embedded_in_floor_switcher(embedded: bool) -> void:
+	_embedded_mode = embedded
+	if _embedded_mode:
+		add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		if _top_row != null:
+			_top_row.visible = false
+		visible = _expanded
+	else:
+		add_theme_stylebox_override("panel", UITheme.make_monochrome_panel(9, 7, 2))
+		if _top_row != null:
+			_top_row.visible = true
+		visible = true
 
 
 func set_expanded(exp: bool) -> void:
@@ -77,6 +75,8 @@ func set_expanded(exp: bool) -> void:
 		_body_box.visible = _expanded
 	if _toggle_btn != null:
 		_toggle_btn.text = tr("MINIMAP_HIDE") if _expanded else tr("MINIMAP_SHOW")
+	if _embedded_mode:
+		visible = _expanded
 
 
 func is_expanded() -> bool:
@@ -137,16 +137,16 @@ func refresh_minimap(
 
 		if car_id == viewed_car_id:
 			b.add_theme_stylebox_override("normal", _st_viewed)
-			b.add_theme_color_override("font_color", Color(1.0, 0.90, 0.62))
+			b.add_theme_color_override("font_color", UITheme.COLOR_TEXT_PRIMARY)
 		elif is_surv_here:
 			b.add_theme_stylebox_override("normal", _st_survivor)
-			b.add_theme_color_override("font_color", Color(0.76, 0.98, 0.82))
+			b.add_theme_color_override("font_color", UITheme.COLOR_TEXT_PRIMARY)
 		elif car_id == sel_id:
 			b.add_theme_stylebox_override("normal", _st_selected)
-			b.add_theme_color_override("font_color", Color(0.95, 0.94, 0.90))
+			b.add_theme_color_override("font_color", UITheme.COLOR_SEC_BTN_TEXT)
 		else:
 			b.add_theme_stylebox_override("normal", _st_default)
-			b.add_theme_color_override("font_color", Color(0.84, 0.86, 0.88))
+			b.add_theme_color_override("font_color", UITheme.COLOR_TEXT_MUTED)
 
 	var disp_name: String = str(train_assembly.get_carriage_display_name(viewed_car_id))
 	var info: Dictionary = train_assembly.get_car_info(viewed_car_id)
@@ -172,9 +172,9 @@ func _build_ui() -> void:
 	vb.add_theme_constant_override("separation", 6)
 	add_child(vb)
 
-	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 6)
-	vb.add_child(top)
+	_top_row = HBoxContainer.new()
+	_top_row.add_theme_constant_override("separation", 6)
+	vb.add_child(_top_row)
 
 	_toggle_btn = Button.new()
 	_toggle_btn.name = "TrainMinimapToggle"
@@ -183,13 +183,13 @@ func _build_ui() -> void:
 	_toggle_btn.pressed.connect(func() -> void:
 		set_expanded(not _expanded)
 	)
-	top.add_child(_toggle_btn)
+	_top_row.add_child(_toggle_btn)
 
 	_prev_cam_btn = Button.new()
 	_prev_cam_btn.custom_minimum_size = Vector2(96, 40)
 	_prev_cam_btn.add_theme_font_size_override("font_size", 12)
 	_prev_cam_btn.pressed.connect(func() -> void: previous_cam_requested.emit())
-	top.add_child(_prev_cam_btn)
+	_top_row.add_child(_prev_cam_btn)
 
 	_body_box = VBoxContainer.new()
 	_body_box.visible = false
@@ -207,12 +207,12 @@ func _build_ui() -> void:
 	_info_lbl = Label.new()
 	_info_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_info_lbl.add_theme_font_size_override("font_size", 12)
-	_info_lbl.add_theme_color_override("font_color", Color(0.96, 0.86, 0.62))
+	_info_lbl.add_theme_color_override("font_color", UITheme.COLOR_TEXT_PRIMARY)
 	status_row.add_child(_info_lbl)
 
 	_surv_lbl = Label.new()
 	_surv_lbl.add_theme_font_size_override("font_size", 12)
-	_surv_lbl.add_theme_color_override("font_color", Color(0.68, 0.94, 0.76))
+	_surv_lbl.add_theme_color_override("font_color", UITheme.COLOR_TEXT_SECONDARY)
 	status_row.add_child(_surv_lbl)
 
 	var meta_row := HBoxContainer.new()

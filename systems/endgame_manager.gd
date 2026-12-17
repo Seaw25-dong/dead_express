@@ -97,16 +97,22 @@ func trigger_all_crew_dead(
 	scav_mgr: Node,
 	trading_mgr: Node,
 	threat_mgr: Node,
-	constr_mgr: Node
+	constr_mgr: Node,
+	custom_cause_detail: String = ""
 ) -> void:
 	if endgame_active:
 		return
-	var cause_key := "CAUSE_HEALTH"
-	if last_cause == "infection":
-		cause_key = "CAUSE_INFECTION"
-	elif last_cause == "hypothermia":
-		cause_key = "CAUSE_HYPOTHERMIA"
-	_fire_endgame(false, "defeat_all_dead", "ENDGAME_DEFEAT_ALL_DEAD", tr(cause_key), day_night, loco, party_mgr, scav_mgr, trading_mgr, threat_mgr, constr_mgr)
+	var cause_txt := custom_cause_detail
+	if cause_txt == "":
+		var cause_key := "CAUSE_HEALTH"
+		if last_cause == "infection":
+			cause_key = "CAUSE_INFECTION"
+		elif last_cause == "hypothermia":
+			cause_key = "CAUSE_HYPOTHERMIA"
+		elif last_cause == "madness":
+			cause_key = "CAUSE_MADNESS"
+		cause_txt = tr(cause_key)
+	_fire_endgame(false, "defeat_all_dead", "ENDGAME_DEFEAT_ALL_DEAD", cause_txt, day_night, loco, party_mgr, scav_mgr, trading_mgr, threat_mgr, constr_mgr)
 
 
 func trigger_stranded_abandon(

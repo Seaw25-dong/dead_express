@@ -36,12 +36,19 @@ func reset_for_new_game(profile: Resource) -> void:
 		"canned_ration": 4,
 		"clean_water_bottle": 8,
 		"rainwater_canister": 6,
+		"firewood_fuel": 8,
 		"field_medkit": 4,
+		"bandage": 3,
+		"antibiotics": 2,
+		"surgical_alcohol": 2,
+		"painkillers": 2,
+		"herbal_tea": 2,
 		"diesel_jerrycan": 3,
 		"mechanical_parts": 10,
 		"scrap_materials": 12,
 		"construction_materials": 4,
 		"electrical_components": 3,
+		"radio_parts": 1,
 		"seeds": 2,
 		"backpack": 1,
 		"flashlight": 1,
@@ -94,6 +101,20 @@ func add_train_item(item_id: String, qty: int) -> void:
 		return
 	train_storage[item_id] = int(train_storage.get(item_id, 0)) + qty
 	inventory_changed.emit()
+
+
+func remove_train_item(item_id: String, qty: int) -> bool:
+	if qty <= 0:
+		return false
+	var have := int(train_storage.get(item_id, 0))
+	if have <= 0:
+		return false
+	var take := mini(have, qty)
+	train_storage[item_id] = have - take
+	if int(train_storage[item_id]) <= 0:
+		train_storage.erase(item_id)
+	inventory_changed.emit()
+	return true
 
 
 func add_personal_item(item_id: String, qty: int, max_capacity_kg: float = 20.0) -> bool:

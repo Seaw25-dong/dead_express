@@ -46,6 +46,7 @@ var saved_threat: Dictionary = {}
 var saved_breach: Dictionary = {}
 var saved_endgame: Dictionary = {}
 var saved_cities: Dictionary = {}
+var saved_large_train_stations: Dictionary = {}
 var story_progression: Dictionary = {"intro_completed": false, "act": 1}
 
 var train_cars: Array[Dictionary] = []
@@ -88,6 +89,7 @@ func _reset_defaults() -> void:
 	saved_breach = {}
 	saved_endgame = {}
 	saved_cities = {}
+	saved_large_train_stations = {}
 	story_progression = {"intro_completed": false, "act": 1}
 	train_cars = FutureModules.create_default_train_layout()
 	station_schedule = FutureModules.create_default_station_schedule()
@@ -200,6 +202,8 @@ func save_full_session(
 		saved_endgame = (v05_systems["endgame"] as Dictionary).duplicate(true)
 	if v05_systems.has("cities"):
 		saved_cities = (v05_systems["cities"] as Dictionary).duplicate(true)
+	if v05_systems.has("large_train_stations"):
+		saved_large_train_stations = (v05_systems["large_train_stations"] as Dictionary).duplicate(true)
 	story_progression["intro_completed"] = intro_done
 
 	var payload: Dictionary = _raw_save.duplicate(true)
@@ -231,6 +235,7 @@ func save_full_session(
 	payload["breach"] = saved_breach
 	payload["endgame"] = saved_endgame
 	payload["cities"] = saved_cities
+	payload["large_train_stations"] = saved_large_train_stations
 	payload["story_progression"] = story_progression
 	payload["train_cars"] = train_cars
 	payload["station_schedule"] = station_schedule
@@ -404,6 +409,7 @@ func load_game() -> bool:
 	saved_breach = (_raw_save.get("breach", {}) as Dictionary).duplicate(true) if typeof(_raw_save.get("breach")) == TYPE_DICTIONARY else {}
 	saved_endgame = (_raw_save.get("endgame", {}) as Dictionary).duplicate(true) if typeof(_raw_save.get("endgame")) == TYPE_DICTIONARY else {}
 	saved_cities = (_raw_save.get("cities", {}) as Dictionary).duplicate(true) if typeof(_raw_save.get("cities")) == TYPE_DICTIONARY else {}
+	saved_large_train_stations = (_raw_save.get("large_train_stations", {}) as Dictionary).duplicate(true) if typeof(_raw_save.get("large_train_stations")) == TYPE_DICTIONARY else {}
 	if typeof(_raw_save.get("story_progression")) == TYPE_DICTIONARY:
 		story_progression.merge(_raw_save["story_progression"], true)
 

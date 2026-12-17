@@ -1,0 +1,44 @@
+{
+  "variants": [
+    {
+      "id": "zombie_character",
+      "source_filename": "zombie character 3d model.glb",
+      "res_path": "res://assets/characters/zombies/zombie_character.glb",
+      "original_triangles": 99812,
+      "decimated_triangles": 2784,
+      "normalized_base_height_m": 0.9909,
+      "has_skeleton": true,
+      "file_size_kb": 720.4
+    },
+    {
+      "id": "zombie_doctor",
+      "source_filename": "zombie doctor 3d model.glb",
+      "res_path": "res://assets/characters/zombies/zombie_doctor.glb",
+      "original_triangles": 97726,
+      "decimated_triangles": 2770,
+      "normalized_base_height_m": 0.9965,
+      "has_skeleton": true,
+      "file_size_kb": 702
+    },
+    {
+      "id": "zombie_man",
+      "source_filename": "zombie man 3d model.glb",
+      "res_path": "res://assets/characters/zombies/zombie_man.glb",
+      "original_triangles": 98608,
+      "decimated_triangles": 2794,
+      "normalized_base_height_m": 0.9956,
+      "has_skeleton": true,
+      "file_size_kb": 689.6
+    },
+    {
+      "id": "zombie_soldier",
+      "source_filename": "zombie soldier 3d model.glb",
+      "res_path": "res://assets/characters/zombies/zombie_soldier.glb",
+      "original_triangles": 99830,
+      "decimated_triangles": 2790,
+      "normalized_base_height_m": 0.9966,
+      "has_skeleton": true,
+      "file_size_kb": 638
+    }
+  ]
+}
